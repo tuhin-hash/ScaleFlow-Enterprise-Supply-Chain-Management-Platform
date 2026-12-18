@@ -55,13 +55,16 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 - `POST /api/v1/auth/logout` – Revoke refresh token / blacklist current access token JTI
 - `GET  /api/v1/auth/me` – Current authenticated user profile
 
-### Product & Inventory Service (`/api/v1/products`, `/api/v1/inventory`)
-- `GET  /api/v1/products` – Paginated product catalog (Redis cached)
-- `POST /api/v1/products` – Create product (`ADMIN`, `WAREHOUSE_MANAGER`)
-- `PUT  /api/v1/products/{id}` – Update product & evict cache
-- `GET  /api/v1/inventory/{productId}` – Stock availability across warehouses
-- `POST /api/v1/inventory/adjust` – Restock / manual adjustment (`WAREHOUSE_MANAGER`)
-- `POST /internal/inventory/reservations` – Internal sync reservation called by `order-service`
+### Product & Inventory Service (`/api/v1/categories`, `/api/v1/products`, `/api/v1/warehouses`, `/api/v1/inventory`)
+- `GET  /api/v1/categories` & `POST /api/v1/categories` – List and create product categories
+- `GET  /api/v1/products` – Search, filter (`query`, `categoryId`, `active`, `minPrice`, `maxPrice`), sort, and paginate products
+- `GET  /api/v1/products/{id}` – Get product by ID (Caffeine cached)
+- `POST /api/v1/products` / `PUT /api/v1/products/{id}` / `DELETE /api/v1/products/{id}` – Create, update, or deactivate product (`ADMIN`, `WAREHOUSE_MANAGER`)
+- `GET  /api/v1/warehouses` / `POST /api/v1/warehouses` / `GET /api/v1/warehouses/{id}` – Warehouse management
+- `GET  /api/v1/inventory/{productId}` – Stock availability across warehouses (Caffeine cached)
+- `POST /api/v1/inventory/adjust` – Restock / manual adjustment (`ADMIN`, `WAREHOUSE_MANAGER`)
+- `POST /api/v1/inventory/reservations` – Optimistic-locking stock reservation
+- `POST /api/v1/inventory/reservations/{reservationId}/release` – Release reserved stock
 
 ### Order Management Service (`/api/v1/orders`)
 - `POST /api/v1/orders` – Create order (triggers inventory reservation + payment saga)

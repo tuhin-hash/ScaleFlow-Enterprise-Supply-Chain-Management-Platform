@@ -17,8 +17,8 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 - `api-gateway` (port `8080`): Spring Cloud Gateway routing, JWT validation filter, consistent JSON error responses, `/actuator/health`
 - Unit & integration tests (JUnit 5 + Mockito)
 
-## Stage 2: Product & Inventory Service
-- `inventory-service` (port `8082`): product catalog, warehouse stock, `@Version` optimistic locking, reservation/commit/release, Caffeine caching + invalidation
+## Stage 2: Product & Inventory Service (Completed)
+- `inventory-service` (port `8082`): categories, product CRUD, SKU uniqueness, search/filter/pagination, warehouse management, stock adjustments, `@Version` optimistic locking reservations & releases, Caffeine caching + invalidation, Flyway migrations (`scaleflow_inventory`), JWT/RBAC, OpenAPI, unit/controller/concurrency/PostgreSQL tests
 
 ## Stage 3: Order Management Service
 - `order-service` (port `8083`): order state machine, sync inventory reservation, transactional outbox

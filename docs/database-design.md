@@ -32,11 +32,11 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
 - `auth_audit_logs`: `id (UUID PK)`, `user_id`, `email`, `event_type`, `success`, `details`, `correlation_id`, `occurred_at`
 
 ### 3.2 `scaleflow_inventory` (`inventory-service`)
-- `products`: `id (UUID PK)`, `sku (UNIQUE)`, `name`, `description`, `category`, `unit_price (NUMERIC(12,2))`, `active`, `created_at`, `updated_at`
-- `warehouses`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `location`, `active`
-- `inventory_items`: `id (UUID PK)`, `product_id (FK)`, `warehouse_id (FK)`, `available_qty (INT)`, `reserved_qty (INT)`, `reorder_threshold (INT)`, `version (BIGINT)` — **optimistic lock column** (`@Version`)
-- `stock_reservations`: `id (UUID PK)`, `order_id (UUID)`, `product_id (FK)`, `warehouse_id (FK)`, `quantity (INT)`, `status (RESERVED | COMMITTED | RELEASED | EXPIRED)`, `expires_at`, `created_at`
-- `outbox_events`: `id (UUID PK)`, `aggregate_type`, `aggregate_id`, `event_type`, `payload (JSONB)`, `status (PENDING | SENT)`, `created_at`, `sent_at`
+- `categories`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `description`, `created_at`
+- `products`: `id (UUID PK)`, `sku (UNIQUE)`, `name`, `description`, `category_id (FK -> categories)`, `unit_price (NUMERIC(12,2))`, `active`, `created_at`, `updated_at`
+- `warehouses`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `location`, `active`, `created_at`
+- `inventory_items`: `id (UUID PK)`, `product_id (FK)`, `warehouse_id (FK)`, `available_qty (INT >= 0)`, `reserved_qty (INT >= 0)`, `reorder_threshold (INT >= 0)`, `version (BIGINT)` — **optimistic lock column** (`@Version`), `updated_at`, `UNIQUE(product_id, warehouse_id)`
+- `stock_reservations`: `id (UUID PK)`, `order_id (UUID)`, `product_id (FK)`, `warehouse_id (FK)`, `quantity (INT > 0)`, `status (RESERVED | RELEASED | COMMITTED)`, `expires_at`, `created_at`, `updated_at`
 
 ### 3.3 `scaleflow_orders` (`order-service`)
 - `orders`: `id (UUID PK)`, `order_number (UNIQUE)`, `customer_id (UUID)`, `status (PENDING | INVENTORY_RESERVED | PAYMENT_PENDING | CONFIRMED | SHIPPED | DELIVERED | CANCELLED | FAILED)`, `total_amount (NUMERIC(12,2))`, `currency`, `failure_reason`, `version (BIGINT)`, `created_at`, `updated_at`

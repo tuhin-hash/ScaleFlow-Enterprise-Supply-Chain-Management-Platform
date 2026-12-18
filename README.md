@@ -40,12 +40,20 @@ Copy-Item .env.example .env
 ### Database Initialization
 Run [init-databases.sql](file:///D:/capgemini2/infra/postgres/init-databases.sql) against PostgreSQL 14 (`localhost:5434`) as a PostgreSQL superuser to create the isolated per-service databases (`scaleflow_auth`, `scaleflow_inventory`, etc.).
 
-### Running Services Locally (Stage 1)
+### Running Services Locally (Stages 1 & 2)
 ```powershell
+. .\scripts\dev-env.ps1
+. .\scripts\load-env.ps1
 cd backend
-.\mvnw.cmd -pl auth-service spring-boot:run
-.\mvnw.cmd -pl api-gateway spring-boot:run
+.\mvnw.cmd -pl auth-service -am spring-boot:run
+.\mvnw.cmd -pl inventory-service -am spring-boot:run
+.\mvnw.cmd -pl api-gateway -am spring-boot:run
 ```
+
+### Implemented Services
+- `auth-service` (`8081`): Registration, login, BCrypt, JWT access/refresh tokens, RBAC, Flyway (`scaleflow_auth`)
+- `inventory-service` (`8082`): Categories, products (SKU uniqueness, search/filter/pagination), warehouses, stock adjustments, `@Version` optimistic-locking reservations & releases, Caffeine cache, Flyway (`scaleflow_inventory`)
+- `api-gateway` (`8080`): Central routing, JWT validation, correlation ID injection, structured JSON error responses
 
 ### Health-Check Strategy
 Every backend service exposes Spring Boot Actuator endpoints:
