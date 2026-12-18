@@ -75,8 +75,11 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 - `POST /api/v1/orders/{id}/cancel` – Cancel `PENDING`/`CONFIRMED` order & idempotently release reserved stock
 
 ### Payment Simulation Service (`/api/v1/payments`)
-- `POST /api/v1/payments` – Execute simulated payment (requires `Idempotency-Key` header)
-- `GET  /api/v1/payments/order/{orderId}` – Retrieve payment status for an order
+- `POST /api/v1/payments` – Execute simulated payment (requires `Idempotency-Key` header; supports `SIMULATED_CARD`, `SIMULATED_UPI`, `SIMULATED_BANK_TRANSFER` and deterministic `simulationMode`: `SUCCESS`, `DECLINED`, `TIMEOUT`, `FAILURE`; no real money)
+- `GET  /api/v1/payments/{id}` – Retrieve payment details (owner or `ADMIN`)
+- `GET  /api/v1/payments/order/{orderId}` – Retrieve payment by order ID (owner or `ADMIN`)
+- `POST /api/v1/payments/{id}/refund` – Execute full or partial refund (requires `Idempotency-Key` header; enforces `totalRefunded <= payment.amount`)
+- `GET  /api/v1/payments/{id}/transactions` – Retrieve payment transaction audit trail (`CHARGE` / `REFUND`)
 
 ### Supplier & Shipment Service (`/api/v1/suppliers`, `/api/v1/shipments`)
 - `GET  /api/v1/suppliers` / `POST /api/v1/suppliers` – Manage suppliers (`PROCUREMENT_OFFICER`, `ADMIN`)

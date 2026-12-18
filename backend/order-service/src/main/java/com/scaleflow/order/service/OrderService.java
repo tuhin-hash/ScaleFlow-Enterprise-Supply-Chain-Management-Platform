@@ -7,14 +7,16 @@ import com.scaleflow.order.client.InventoryClient;
 import com.scaleflow.order.client.InventoryClientDtos.ProductSnapshot;
 import com.scaleflow.order.client.InventoryClientDtos.ReservationResult;
 import com.scaleflow.order.client.InventoryClientDtos.ReserveStockPayload;
+import com.scaleflow.order.client.PaymentClient;
+import com.scaleflow.order.client.PaymentClientDtos.PaymentResult;
+import com.scaleflow.order.client.PaymentClientDtos.ProcessPaymentPayload;
+import com.scaleflow.order.client.PaymentClientDtos.RefundPaymentPayload;
+import com.scaleflow.order.client.PaymentClientDtos.RefundResult;
 import com.scaleflow.order.domain.Order;
 import com.scaleflow.order.domain.OrderItem;
 import com.scaleflow.order.domain.OrderStatus;
 import com.scaleflow.order.dto.OrderDtos.*;
-import com.scaleflow.order.exception.ForbiddenOrderAccessException;
-import com.scaleflow.order.exception.IdempotencyConflictException;
-import com.scaleflow.order.exception.InvalidOrderStateException;
-import com.scaleflow.order.exception.InventoryReservationException;
+import com.scaleflow.order.exception.*;
 import com.scaleflow.order.repository.OrderRepository;
 import jakarta.persistence.criteria.Predicate;
 import org.slf4j.Logger;
@@ -45,17 +47,20 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderTxHelper txHelper;
     private final InventoryClient inventoryClient;
+    private final PaymentClient paymentClient;
     private final EventPublisher eventPublisher;
 
     public OrderService(
             OrderRepository orderRepository,
             OrderTxHelper txHelper,
             InventoryClient inventoryClient,
+            PaymentClient paymentClient,
             EventPublisher eventPublisher
     ) {
         this.orderRepository = orderRepository;
         this.txHelper = txHelper;
         this.inventoryClient = inventoryClient;
+        this.paymentClient = paymentClient;
         this.eventPublisher = eventPublisher;
     }
 
@@ -81,6 +86,9 @@ public class OrderService {
         String currency = (request.currency() != null && !request.currency().isBlank())
                 ? request.currency().trim().toUpperCase()
                 : "USD";
+        String paymentMethod = (request.paymentMethod() != null && !request.paymentMethod().isBlank())
+                ? request.paymentMethod().trim().toUpperCase()
+                : "SIMULATED_CARD";
         String requestHash = computeRequestHash(request.items(), currency);
 
         Optional<Order> existing = txHelper.findByIdempotencyKey(userId, normalizedKey);
@@ -144,46 +152,44 @@ public class OrderService {
                 succeededReservations.put(item.getId(), res.id());
             }
 
-            // 5. All reservations succeeded -> CONFIRMED
-            Order confirmed = txHelper.markConfirmed(pendingOrder.getId(), succeededReservations);
+            // 5. Transition PENDING -> PAYMENT_PENDING
+            txHelper.markPaymentPending(pendingOrder.getId(), succeededReservations);
+
+            // 6. Execute simulated payment via Payment Service REST API (outside DB transaction)
+            PaymentResult paymentResult = paymentClient.processPayment(
+                    new ProcessPaymentPayload(
+                            pendingOrder.getId(),
+                            pendingOrder.getTotalAmount(),
+                            pendingOrder.getCurrency(),
+                            paymentMethod,
+                            request.simulationMode()
+                    ),
+                    "order-pay-" + pendingOrder.getId(),
+                    bearerToken
+            );
+
+            if (!"SUCCEEDED".equalsIgnoreCase(paymentResult.status())) {
+                String reason = paymentResult.failureReason() != null
+                        ? paymentResult.failureReason()
+                        : "Payment failed with status " + paymentResult.status();
+                throw new PaymentProcessingException(reason, HttpStatus.PAYMENT_REQUIRED);
+            }
+
+            // 7. Payment succeeded -> CONFIRMED
+            Order confirmed = txHelper.markConfirmed(pendingOrder.getId(), succeededReservations, paymentResult.id());
             eventPublisher.publish(
                     "order.confirmed",
                     DomainEvent.of("order.confirmed", MDC.get("correlationId"), Map.of(
                             "orderId", confirmed.getId().toString(),
                             "orderNumber", confirmed.getOrderNumber(),
+                            "paymentId", paymentResult.id().toString(),
                             "totalAmount", confirmed.getTotalAmount()
                     ))
             );
             return new OrderCreationResult(txHelper.toResponse(confirmed), true);
         } catch (RuntimeException ex) {
-            // 6. Reservation failed -> compensate any already-reserved items
-            List<UUID> compensationFailures = new ArrayList<>();
-            Map<UUID, UUID> uncompensatedReservations = new LinkedHashMap<>();
-
-            for (Map.Entry<UUID, UUID> entry : succeededReservations.entrySet()) {
-                try {
-                    inventoryClient.releaseReservation(entry.getValue(), bearerToken);
-                } catch (RuntimeException compEx) {
-                    log.error("Compensation release failed for reservation {}: {}", entry.getValue(), compEx.getMessage());
-                    compensationFailures.add(entry.getValue());
-                    uncompensatedReservations.put(entry.getKey(), entry.getValue());
-                }
-            }
-
-            boolean compensationRequired = !compensationFailures.isEmpty();
-            String failureMsg = compensationRequired
-                    ? ex.getMessage() + " | Compensation failed for reservations: " + compensationFailures
-                    : ex.getMessage();
-
-            txHelper.markFailed(pendingOrder.getId(), uncompensatedReservations, failureMsg, compensationRequired);
-            eventPublisher.publish(
-                    "order.failed",
-                    DomainEvent.of("order.failed", MDC.get("correlationId"), Map.of(
-                            "orderId", pendingOrder.getId().toString(),
-                            "compensationRequired", compensationRequired,
-                            "reason", failureMsg != null ? failureMsg : "Reservation failed"
-                    ))
-            );
+            // 8. Reservation or payment failed -> compensate all reserved inventory
+            compensateReservationsAndMarkFailed(pendingOrder.getId(), succeededReservations, ex.getMessage(), bearerToken);
             throw ex;
         }
     }
@@ -198,7 +204,20 @@ public class OrderService {
             throw new InvalidOrderStateException("Order in status " + order.getStatus() + " cannot be cancelled");
         }
 
-        // Release any reserved stock idempotently via Inventory Service
+        // 1. If the order was paid, refund first; if refund fails, preserve order & payment state
+        if (order.getPaymentId() != null) {
+            RefundResult refundResult = paymentClient.refundPayment(
+                    order.getPaymentId(),
+                    new RefundPaymentPayload(order.getTotalAmount(), reason != null ? reason : "Order cancelled", null),
+                    "order-refund-" + orderId,
+                    bearerToken
+            );
+            if (!"SUCCEEDED".equalsIgnoreCase(refundResult.status())) {
+                throw new PaymentProcessingException("Refund failed; order remains in " + order.getStatus(), HttpStatus.CONFLICT);
+            }
+        }
+
+        // 2. Release any reserved stock idempotently via Inventory Service
         for (OrderItem item : order.getItems()) {
             if (item.getReservationId() != null) {
                 inventoryClient.releaseReservation(item.getReservationId(), bearerToken);
@@ -260,6 +279,41 @@ public class OrderService {
 
         Page<OrderResponse> page = orderRepository.findAll(spec, pageable).map(txHelper::toResponse);
         return new PageResponse<>(page.getContent(), page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
+    }
+
+    private void compensateReservationsAndMarkFailed(
+            UUID orderId,
+            Map<UUID, UUID> succeededReservations,
+            String originalReason,
+            String bearerToken
+    ) {
+        List<UUID> compensationFailures = new ArrayList<>();
+        Map<UUID, UUID> uncompensatedReservations = new LinkedHashMap<>();
+
+        for (Map.Entry<UUID, UUID> entry : succeededReservations.entrySet()) {
+            try {
+                inventoryClient.releaseReservation(entry.getValue(), bearerToken);
+            } catch (RuntimeException compEx) {
+                log.error("Compensation release failed for reservation {}: {}", entry.getValue(), compEx.getMessage());
+                compensationFailures.add(entry.getValue());
+                uncompensatedReservations.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        boolean compensationRequired = !compensationFailures.isEmpty();
+        String failureMsg = compensationRequired
+                ? originalReason + " | Compensation failed for reservations: " + compensationFailures
+                : originalReason;
+
+        txHelper.markFailed(orderId, uncompensatedReservations, failureMsg, compensationRequired);
+        eventPublisher.publish(
+                "order.failed",
+                DomainEvent.of("order.failed", MDC.get("correlationId"), Map.of(
+                        "orderId", orderId.toString(),
+                        "compensationRequired", compensationRequired,
+                        "reason", failureMsg != null ? failureMsg : "Order failed"
+                ))
+        );
     }
 
     private OrderResponse resolveIdempotentOrder(Order existing, String requestHash) {

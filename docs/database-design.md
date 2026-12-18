@@ -44,8 +44,9 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
 - `order_status_history`: `id (UUID PK)`, `order_id (FK -> orders)`, `previous_status`, `new_status`, `reason`, `created_at`
 
 ### 3.4 `scaleflow_payments` (`payment-service`)
-- `payments`: `id (UUID PK)`, `order_id (UUID)`, `idempotency_key (UNIQUE VARCHAR(128))`, `amount (NUMERIC(12,2))`, `currency`, `status (INITIATED | SUCCEEDED | FAILED)`, `provider_ref`, `failure_reason`, `created_at`, `updated_at`
-- `outbox_events` & `processed_events`
+- `payments`: `id (UUID PK)`, `payment_reference (UNIQUE)`, `order_id (UUID)`, `user_id (UUID)`, `amount (NUMERIC(12,2))`, `currency (CHAR(3))`, `status (INITIATED | PROCESSING | SUCCEEDED | FAILED | REFUNDED | PARTIALLY_REFUNDED)`, `payment_method (SIMULATED_CARD | SIMULATED_UPI | SIMULATED_BANK_TRANSFER)`, `provider_reference`, `idempotency_key`, `request_hash`, `failure_reason`, `version (BIGINT)`, `created_at`, `updated_at`, `UNIQUE(user_id, idempotency_key)`
+- `payment_transactions`: `id (UUID PK)`, `payment_id (FK -> payments)`, `transaction_type (CHARGE | REFUND)`, `transaction_status (INITIATED | SUCCEEDED | FAILED)`, `amount (NUMERIC(12,2))`, `provider_response`, `created_at`
+- `refunds`: `id (UUID PK)`, `payment_id (FK -> payments)`, `refund_reference (UNIQUE)`, `amount (NUMERIC(12,2))`, `status (SUCCEEDED | FAILED)`, `idempotency_key`, `request_hash`, `reason`, `created_at`, `updated_at`, `UNIQUE(payment_id, idempotency_key)`
 
 ### 3.5 `scaleflow_shipments` (`shipment-service`)
 - `suppliers`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `contact_email`, `lead_time_days`, `status (ACTIVE | INACTIVE)`, `created_at`

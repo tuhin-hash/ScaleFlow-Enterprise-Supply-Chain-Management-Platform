@@ -32,6 +32,10 @@ spring:
           uri: http://localhost:${ORDER_SERVICE_PORT:8083}
           predicates:
             - Path=/api/v1/orders/**
+        - id: payment-service
+          uri: http://localhost:${PAYMENT_SERVICE_PORT:8084}
+          predicates:
+            - Path=/api/v1/payments/**
 
 scaleflow:
   jwt:

@@ -75,14 +75,14 @@ Used only when the caller requires an immediate decision:
 
 ## 5. Consistency, Sagas & Failure Recovery
 
-### 5.1 Order Fulfillment Saga
-1. **Order Placement**: `order-service` creates order in `PENDING` state.
-2. **Stock Reservation (Sync)**: `order-service` calls `inventory-service` to reserve stock (`RESERVED` ledger entry with TTL). Inventory uses JPA `@Version` optimistic locking to prevent overselling under concurrency.
-3. **Payment Request (Async)**: `order-service` transitions order to `PAYMENT_PENDING` and writes a `payment.requested` event to its `outbox_events` table in the same local PostgreSQL transaction.
-4. **Payment Execution**: `payment-service` consumes `payment.requested`, executes simulated charge idempotently, and emits `payment.completed` or `payment.failed`.
-5. **Completion or Compensation**:
-   - **On `payment.completed`**: `order-service` marks order `CONFIRMED`, emits `order.confirmed`. `inventory-service` commits the reservation (deducts on-hand stock); `shipment-service` creates a shipment record.
-   - **On `payment.failed` (or reservation expiry)**: `order-service` marks order `CANCELLED`, emits `order.cancelled`. `inventory-service` executes the compensating action to release reserved stock back to available stock.
+### 5.1 Order Fulfillment Saga (Implemented in Stages 3–4)
+1. **Order Placement**: `order-service` fetches product snapshots from `inventory-service` and persists the order in `PENDING` state.
+2. **Stock Reservation (Sync)**: `order-service` reserves stock via `inventory-service` (`@Version` optimistic locking). On partial failure, already-reserved items are released and the order is marked `FAILED`.
+3. **Payment Execution (`PAYMENT_PENDING`)**: `order-service` transitions to `PAYMENT_PENDING` and invokes `payment-service` (`POST /api/v1/payments`) idempotently (`Idempotency-Key: order-pay-<orderId>`).
+4. **Completion or Compensation**:
+   - **On `SUCCEEDED`**: `order-service` stores `paymentId`, transitions to `CONFIRMED`, and emits `order.confirmed` via `EventPublisher` (`InMemoryEventPublisher` in Stages 1–4; Kafka in Stage 5+).
+   - **On payment failure / timeout**: `order-service` releases all reserved inventory and transitions to `FAILED` (`compensationRequired=true` if any release fails).
+   - **On paid cancellation**: `order-service` refunds via `payment-service` first; only on refund success does it release inventory and mark `CANCELLED`.
 
 ### 5.2 Transactional Outbox Pattern
 Every service that publishes critical domain events writes the event payload into a local `outbox_events` table inside the **same ACID database transaction** as the domain entity update. A scheduled poller/relay publishes `PENDING` outbox rows to Kafka and marks them `SENT`. This guarantees **at-least-once delivery** without dual-write inconsistencies.

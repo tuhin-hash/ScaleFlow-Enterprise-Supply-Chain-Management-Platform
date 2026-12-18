@@ -48,6 +48,9 @@ public class Order {
     @Column(name = "compensation_required", nullable = false)
     private boolean compensationRequired;
 
+    @Column(name = "payment_id")
+    private UUID paymentId;
+
     @Version
     @Column(nullable = false)
     private Long version;
@@ -104,6 +107,11 @@ public class Order {
         this.updatedAt = Instant.now();
     }
 
+    public void assignPaymentId(UUID paymentId) {
+        this.paymentId = paymentId;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() { return id; }
     public String getOrderNumber() { return orderNumber; }
     public UUID getUserId() { return userId; }
@@ -115,6 +123,7 @@ public class Order {
     public String getRequestHash() { return requestHash; }
     public String getFailureReason() { return failureReason; }
     public boolean isCompensationRequired() { return compensationRequired; }
+    public UUID getPaymentId() { return paymentId; }
     public Long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

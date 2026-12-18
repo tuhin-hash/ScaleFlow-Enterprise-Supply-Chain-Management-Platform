@@ -39,6 +39,7 @@ Role-based access control is enforced at the API Gateway (coarse-grained route p
 - **CORS**: Restricted at `api-gateway` to configured frontend origins (e.g., `http://localhost:5173` in local dev).
 - **Rate Limiting**: Redis-backed token-bucket rate limiting at `api-gateway` (stricter limits on `/api/v1/auth/login` and `/api/v1/auth/register`).
 - **SQL Injection Prevention**: Parameterized JPA/Hibernate queries only; no string-concatenated native SQL.
+- **Payment Simulation Safety**: `payment-service` accepts only safe method labels (`SIMULATED_CARD`, `SIMULATED_UPI`, `SIMULATED_BANK_TRANSFER`) and never stores or logs card numbers, CVVs, or banking credentials. Ownership is enforced from the verified JWT `sub` claim.
 
 ---
 

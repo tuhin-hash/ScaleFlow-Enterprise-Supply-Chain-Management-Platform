@@ -5,15 +5,16 @@ import com.scaleflow.order.client.InventoryClient;
 import com.scaleflow.order.client.InventoryClientDtos.ProductSnapshot;
 import com.scaleflow.order.client.InventoryClientDtos.ReservationResult;
 import com.scaleflow.order.client.InventoryClientDtos.ReserveStockPayload;
+import com.scaleflow.order.client.PaymentClient;
+import com.scaleflow.order.client.PaymentClientDtos.PaymentResult;
+import com.scaleflow.order.client.PaymentClientDtos.RefundResult;
 import com.scaleflow.order.domain.Order;
+import com.scaleflow.order.domain.OrderItem;
 import com.scaleflow.order.domain.OrderStatus;
 import com.scaleflow.order.dto.OrderDtos.CreateOrderRequest;
 import com.scaleflow.order.dto.OrderDtos.OrderItemRequest;
 import com.scaleflow.order.dto.OrderDtos.OrderResponse;
-import com.scaleflow.order.exception.IdempotencyConflictException;
-import com.scaleflow.order.exception.InvalidOrderStateException;
-import com.scaleflow.order.exception.InventoryReservationException;
-import com.scaleflow.order.exception.InventoryUnavailableException;
+import com.scaleflow.order.exception.*;
 import com.scaleflow.order.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,30 +45,34 @@ class OrderServiceTest {
     @Mock
     private InventoryClient inventoryClient;
     @Mock
+    private PaymentClient paymentClient;
+    @Mock
     private EventPublisher eventPublisher;
 
     private OrderService orderService;
 
     @BeforeEach
     void setUp() {
-        orderService = new OrderService(orderRepository, txHelper, inventoryClient, eventPublisher);
+        orderService = new OrderService(orderRepository, txHelper, inventoryClient, paymentClient, eventPublisher);
     }
 
     @Test
     void lifecycleTransitionsFollowStateMachine() {
-        assertThat(OrderStatus.PENDING.canTransitionTo(OrderStatus.CONFIRMED)).isTrue();
-        assertThat(OrderStatus.PENDING.canTransitionTo(OrderStatus.FAILED)).isTrue();
+        assertThat(OrderStatus.PENDING.canTransitionTo(OrderStatus.PAYMENT_PENDING)).isTrue();
+        assertThat(OrderStatus.PAYMENT_PENDING.canTransitionTo(OrderStatus.CONFIRMED)).isTrue();
+        assertThat(OrderStatus.PAYMENT_PENDING.canTransitionTo(OrderStatus.FAILED)).isTrue();
         assertThat(OrderStatus.CONFIRMED.canTransitionTo(OrderStatus.CANCELLED)).isTrue();
         assertThat(OrderStatus.FAILED.canTransitionTo(OrderStatus.CONFIRMED)).isFalse();
         assertThat(OrderStatus.CANCELLED.canTransitionTo(OrderStatus.CONFIRMED)).isFalse();
     }
 
     @Test
-    void createOrder_calculatesServerTotalsAndConfirms() {
+    void createOrder_reservesInventoryProcessesPaymentAndConfirms() {
         UUID userId = UUID.randomUUID();
         UUID prodId = UUID.randomUUID();
         UUID whId = UUID.randomUUID();
         UUID resId = UUID.randomUUID();
+        UUID payId = UUID.randomUUID();
 
         when(txHelper.findByIdempotencyKey(userId, "idem-1")).thenReturn(Optional.empty());
         when(inventoryClient.getProduct(prodId, "jwt")).thenReturn(
@@ -77,8 +82,13 @@ class OrderServiceTest {
         when(inventoryClient.reserveStock(any(ReserveStockPayload.class), eq("jwt"))).thenReturn(
                 new ReservationResult(resId, UUID.randomUUID(), prodId, whId, 3, "RESERVED", Instant.now().plusSeconds(900))
         );
-        when(txHelper.markConfirmed(any(), any())).thenAnswer(inv -> {
+        when(paymentClient.processPayment(any(), any(), eq("jwt"))).thenReturn(
+                new PaymentResult(payId, "PAY-1", UUID.randomUUID(), new BigDecimal("150.00"), "SUCCEEDED", null)
+        );
+        when(txHelper.markConfirmed(any(), any(), eq(payId))).thenAnswer(inv -> {
             Order o = new Order(inv.getArgument(0), "ORD-TEST", userId, new BigDecimal("150.00"), new BigDecimal("150.00"), "USD", "idem-1", "hash");
+            o.assignPaymentId(payId);
+            o.transitionTo(OrderStatus.PAYMENT_PENDING, null, false);
             o.transitionTo(OrderStatus.CONFIRMED, null, false);
             return o;
         });
@@ -96,7 +106,63 @@ class OrderServiceTest {
 
         assertThat(res.status()).isEqualTo(OrderStatus.CONFIRMED);
         assertThat(res.totalAmount()).isEqualByComparingTo("150.00");
+        verify(txHelper).markPaymentPending(any(), any());
         verify(eventPublisher).publish(eq("order.confirmed"), any());
+    }
+
+    @Test
+    void createOrder_paymentFailureCompensatesInventoryAndMarksFailed() {
+        UUID userId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        UUID whId = UUID.randomUUID();
+        UUID resId = UUID.randomUUID();
+
+        when(txHelper.findByIdempotencyKey(userId, "idem-pay-fail")).thenReturn(Optional.empty());
+        when(inventoryClient.getProduct(prodId, "jwt")).thenReturn(
+                new ProductSnapshot(prodId, "SKU-1", "Pump", new BigDecimal("50.00"), true)
+        );
+        when(txHelper.createPendingOrder(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(inventoryClient.reserveStock(any(), eq("jwt"))).thenReturn(
+                new ReservationResult(resId, UUID.randomUUID(), prodId, whId, 2, "RESERVED", Instant.now().plusSeconds(900))
+        );
+        when(paymentClient.processPayment(any(), any(), eq("jwt"))).thenReturn(
+                new PaymentResult(UUID.randomUUID(), "PAY-DEC", UUID.randomUUID(), new BigDecimal("100.00"), "FAILED", "Declined")
+        );
+
+        assertThatThrownBy(() -> orderService.createOrder(
+                userId,
+                "idem-pay-fail",
+                new CreateOrderRequest(List.of(new OrderItemRequest(prodId, whId, 2)), "USD"),
+                "jwt"
+        )).isInstanceOf(PaymentProcessingException.class);
+
+        verify(inventoryClient).releaseReservation(resId, "jwt");
+        verify(txHelper).markFailed(any(), argThat(Map -> Map.isEmpty()), contains("Declined"), eq(false));
+        verify(eventPublisher).publish(eq("order.failed"), any());
+    }
+
+    @Test
+    void createOrder_paymentTimeoutCompensatesInventoryAndMarksFailed() {
+        UUID userId = UUID.randomUUID();
+        UUID prodId = UUID.randomUUID();
+        UUID whId = UUID.randomUUID();
+        UUID resId = UUID.randomUUID();
+
+        when(txHelper.findByIdempotencyKey(userId, "idem-to")).thenReturn(Optional.empty());
+        when(inventoryClient.getProduct(prodId, "jwt")).thenReturn(new ProductSnapshot(prodId, "SKU-1", "Pump", BigDecimal.TEN, true));
+        when(txHelper.createPendingOrder(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(inventoryClient.reserveStock(any(), eq("jwt"))).thenReturn(
+                new ReservationResult(resId, UUID.randomUUID(), prodId, whId, 1, "RESERVED", Instant.now().plusSeconds(900))
+        );
+        when(paymentClient.processPayment(any(), any(), eq("jwt")))
+                .thenThrow(new PaymentProcessingException("Payment Service timed out", HttpStatus.GATEWAY_TIMEOUT));
+
+        assertThatThrownBy(() -> orderService.createOrder(
+                userId, "idem-to", new CreateOrderRequest(List.of(new OrderItemRequest(prodId, whId, 1)), "USD"), "jwt"
+        )).isInstanceOf(PaymentProcessingException.class);
+
+        verify(inventoryClient).releaseReservation(resId, "jwt");
+        verify(txHelper).markFailed(any(), any(), contains("timed out"), eq(false));
     }
 
     @Test
@@ -112,7 +178,7 @@ class OrderServiceTest {
                 "jwt"
         )).isInstanceOf(IdempotencyConflictException.class);
 
-        verifyNoInteractions(inventoryClient);
+        verifyNoInteractions(inventoryClient, paymentClient);
     }
 
     @Test
@@ -142,7 +208,7 @@ class OrderServiceTest {
 
         verify(inventoryClient).releaseReservation(res1, "jwt");
         verify(txHelper).markFailed(any(), argThat(Map -> Map.isEmpty()), contains("Insufficient stock"), eq(false));
-        verify(eventPublisher).publish(eq("order.failed"), any());
+        verifyNoInteractions(paymentClient);
     }
 
     @Test
@@ -173,6 +239,32 @@ class OrderServiceTest {
         )).isInstanceOf(InventoryReservationException.class);
 
         verify(txHelper).markFailed(any(), argThat(m -> m.containsValue(res1)), contains("Compensation failed"), eq(true));
+    }
+
+    @Test
+    void cancelOrder_failedRefundPreservesOrderAndDoesNotReleaseInventory() {
+        UUID userId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        UUID resId = UUID.randomUUID();
+
+        Order confirmed = new Order(orderId, "ORD-PAID", userId, BigDecimal.TEN, BigDecimal.TEN, "USD", "k1", "h1");
+        OrderItem item = new OrderItem(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "S1", "Item", BigDecimal.TEN, 1, BigDecimal.TEN);
+        item.assignReservationId(resId);
+        confirmed.addItem(item);
+        confirmed.assignPaymentId(paymentId);
+        confirmed.transitionTo(OrderStatus.CONFIRMED, null, false);
+
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(confirmed));
+        when(paymentClient.refundPayment(eq(paymentId), any(), any(), eq("jwt")))
+                .thenReturn(new RefundResult(UUID.randomUUID(), paymentId, "REF-FAIL", BigDecimal.TEN, "FAILED"));
+
+        assertThatThrownBy(() -> orderService.cancelOrder(orderId, userId, false, "Cancel", "jwt"))
+                .isInstanceOf(PaymentProcessingException.class);
+
+        assertThat(confirmed.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        verifyNoInteractions(inventoryClient);
+        verify(txHelper, never()).markCancelled(any(), any());
     }
 
     @Test

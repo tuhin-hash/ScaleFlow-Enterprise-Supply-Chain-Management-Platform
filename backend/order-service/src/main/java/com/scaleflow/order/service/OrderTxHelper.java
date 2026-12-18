@@ -43,7 +43,7 @@ public class OrderTxHelper {
     }
 
     @Transactional
-    public Order markConfirmed(UUID orderId, Map<UUID, UUID> itemReservations) {
+    public Order markPaymentPending(UUID orderId, Map<UUID, UUID> itemReservations) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
         for (OrderItem item : order.getItems()) {
@@ -53,9 +53,36 @@ public class OrderTxHelper {
             }
         }
         OrderStatus prev = order.getStatus();
+        order.transitionTo(OrderStatus.PAYMENT_PENDING, null, false);
+        Order saved = orderRepository.saveAndFlush(order);
+        historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.PAYMENT_PENDING, "Inventory reserved; awaiting payment"));
+        return saved;
+    }
+
+    @Transactional
+    public Order markConfirmed(UUID orderId, Map<UUID, UUID> itemReservations) {
+        return markConfirmed(orderId, itemReservations, null);
+    }
+
+    @Transactional
+    public Order markConfirmed(UUID orderId, Map<UUID, UUID> itemReservations, UUID paymentId) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
+        if (itemReservations != null) {
+            for (OrderItem item : order.getItems()) {
+                UUID resId = itemReservations.get(item.getId());
+                if (resId != null) {
+                    item.assignReservationId(resId);
+                }
+            }
+        }
+        if (paymentId != null) {
+            order.assignPaymentId(paymentId);
+        }
+        OrderStatus prev = order.getStatus();
         order.transitionTo(OrderStatus.CONFIRMED, null, false);
         Order saved = orderRepository.saveAndFlush(order);
-        historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.CONFIRMED, "All inventory reserved"));
+        historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.CONFIRMED, "Payment succeeded and order confirmed"));
         return saved;
     }
 

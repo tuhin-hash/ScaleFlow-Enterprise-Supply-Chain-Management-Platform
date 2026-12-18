@@ -23,8 +23,9 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 ## Stage 3: Order Management Service (Completed)
 - `order-service` (port `8083`): Flyway schema (`scaleflow_orders`), server-side pricing & snapshots, `Idempotency-Key` enforcement, lifecycle state machine (`PENDING`/`CONFIRMED`/`CANCELLED`/`FAILED`), REST `InventoryClient` Saga orchestration with compensation, unit/client/controller/PostgreSQL 14 tests
 
-## Stage 4: Payment & Saga Workflow
-- `payment-service` (port `8084`): idempotent payment simulation, failure injection, Saga compensation verification
+## Stage 4: Payment Simulation Service & Saga (Completed)
+- `payment-service` (port `8084`): Flyway schema (`scaleflow_payments`), `PaymentProvider` / `SimulatedPaymentProvider` (deterministic `SUCCESS`/`DECLINED`/`TIMEOUT`/`FAILURE`), idempotency, transaction history, full & partial refunds, JWT/RBAC, unit/controller/PostgreSQL 14 tests
+- `order-service` (`V2` Flyway migration): `PAYMENT_PENDING` state, `PaymentClient` integration, inventory compensation on payment failure/timeout, refund-before-cancel on paid orders
 
 ## Stage 5: Native Apache Kafka & Notification/Shipment Services
 - Install/configure native Windows Apache Kafka (KRaft mode)

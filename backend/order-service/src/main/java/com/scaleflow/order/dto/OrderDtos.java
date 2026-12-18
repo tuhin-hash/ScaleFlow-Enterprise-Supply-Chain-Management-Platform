@@ -16,8 +16,13 @@ public final class OrderDtos {
 
     public record CreateOrderRequest(
             @NotEmpty @Size(max = 50) List<@Valid OrderItemRequest> items,
-            @Size(min = 3, max = 3) String currency
+            @Size(min = 3, max = 3) String currency,
+            String paymentMethod,
+            String simulationMode
     ) {
+        public CreateOrderRequest(List<OrderItemRequest> items, String currency) {
+            this(items, currency, null, null);
+        }
     }
 
     public record OrderItemRequest(
