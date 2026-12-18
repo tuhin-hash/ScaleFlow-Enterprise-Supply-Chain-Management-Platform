@@ -39,9 +39,9 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
 - `stock_reservations`: `id (UUID PK)`, `order_id (UUID)`, `product_id (FK)`, `warehouse_id (FK)`, `quantity (INT > 0)`, `status (RESERVED | RELEASED | COMMITTED)`, `expires_at`, `created_at`, `updated_at`
 
 ### 3.3 `scaleflow_orders` (`order-service`)
-- `orders`: `id (UUID PK)`, `order_number (UNIQUE)`, `customer_id (UUID)`, `status (PENDING | INVENTORY_RESERVED | PAYMENT_PENDING | CONFIRMED | SHIPPED | DELIVERED | CANCELLED | FAILED)`, `total_amount (NUMERIC(12,2))`, `currency`, `failure_reason`, `version (BIGINT)`, `created_at`, `updated_at`
-- `order_items`: `id (UUID PK)`, `order_id (FK)`, `product_id (UUID)`, `sku`, `quantity (INT)`, `unit_price (NUMERIC(12,2))`, `reservation_id (UUID)`
-- `outbox_events` & `processed_events` (`event_id UUID PK`, `processed_at`)
+- `orders`: `id (UUID PK)`, `order_number (UNIQUE)`, `user_id (UUID)`, `status (PENDING | CONFIRMED | CANCELLED | FAILED)`, `subtotal (NUMERIC(12,2))`, `total_amount (NUMERIC(12,2))`, `currency (CHAR(3))`, `idempotency_key`, `request_hash`, `failure_reason`, `compensation_required (BOOLEAN)`, `version (BIGINT)`, `created_at`, `updated_at`, `UNIQUE(user_id, idempotency_key)`
+- `order_items`: `id (UUID PK)`, `order_id (FK -> orders)`, `product_id (UUID)`, `warehouse_id (UUID)`, `sku_snapshot`, `product_name_snapshot`, `unit_price (NUMERIC(12,2))`, `quantity (INT)`, `line_total (NUMERIC(12,2))`, `reservation_id (UUID)`
+- `order_status_history`: `id (UUID PK)`, `order_id (FK -> orders)`, `previous_status`, `new_status`, `reason`, `created_at`
 
 ### 3.4 `scaleflow_payments` (`payment-service`)
 - `payments`: `id (UUID PK)`, `order_id (UUID)`, `idempotency_key (UNIQUE VARCHAR(128))`, `amount (NUMERIC(12,2))`, `currency`, `status (INITIATED | SUCCEEDED | FAILED)`, `provider_ref`, `failure_reason`, `created_at`, `updated_at`

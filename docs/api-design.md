@@ -67,10 +67,12 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 - `POST /api/v1/inventory/reservations/{reservationId}/release` – Release reserved stock
 
 ### Order Management Service (`/api/v1/orders`)
-- `POST /api/v1/orders` – Create order (triggers inventory reservation + payment saga)
-- `GET  /api/v1/orders` – List orders (scoped by role/customer)
-- `GET  /api/v1/orders/{id}` – Get order details & saga status
-- `POST /api/v1/orders/{id}/cancel` – Cancel eligible order & release inventory
+- `POST /api/v1/orders` – Create order (requires `Idempotency-Key` header; fetches product snapshots & reserves stock via `inventory-service` REST API; returns `201 Created` on `CONFIRMED` or `200 OK` on idempotent replay)
+  - Sample request: `{"items":[{"productId":"<uuid>","warehouseId":"<uuid>","quantity":2}],"currency":"USD"}`
+- `GET  /api/v1/orders` – List orders (`CUSTOMER` sees own orders; `ADMIN` sees all; supports `status`, `fromDate`, `toDate`, `page`, `size`, `sortBy`, `sortDir`)
+- `GET  /api/v1/orders/{id}` – Get order details, items, and status history
+- `GET  /api/v1/orders/number/{orderNumber}` – Get order by order number
+- `POST /api/v1/orders/{id}/cancel` – Cancel `PENDING`/`CONFIRMED` order & idempotently release reserved stock
 
 ### Payment Simulation Service (`/api/v1/payments`)
 - `POST /api/v1/payments` – Execute simulated payment (requires `Idempotency-Key` header)

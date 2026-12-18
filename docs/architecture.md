@@ -63,8 +63,8 @@ flowchart LR
 ### 4.1 Synchronous REST (Bounded & Resilient)
 Used only when the caller requires an immediate decision:
 - **Client -> API Gateway -> Domain Services**: Standard request/response.
-- **Order Service -> Inventory Service**: Synchronous `POST /internal/inventory/reservations` during order placement so the user receives immediate feedback if stock is unavailable.
-- **Protection**: Timeouts (e.g., 2s connect, 3s read), Resilience4j circuit breaker, and correlation ID propagation.
+- **Order Service -> Inventory Service**: Synchronous `GET /api/v1/products/{id}`, `POST /api/v1/inventory/reservations`, and `POST /api/v1/inventory/reservations/{id}/release` via `InventoryClient` (`RestClient` with 2s connect / 3s read timeouts and correlation ID + JWT propagation).
+- **Protection**: Bounded timeouts and explicit compensation (`releaseReservation`) on partial reservation failure without holding DB transactions open during remote HTTP calls.
 
 ## 4.2 Asynchronous Event-Driven Architecture (`EventPublisher` -> Future Kafka)
 - **Decoupled Event Abstraction**: Business services depend on a shared `EventPublisher` interface (`common-core`) rather than coupling directly to Kafka client APIs.

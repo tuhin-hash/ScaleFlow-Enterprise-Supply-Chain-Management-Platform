@@ -20,8 +20,8 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 ## Stage 2: Product & Inventory Service (Completed)
 - `inventory-service` (port `8082`): categories, product CRUD, SKU uniqueness, search/filter/pagination, warehouse management, stock adjustments, `@Version` optimistic locking reservations & releases, Caffeine caching + invalidation, Flyway migrations (`scaleflow_inventory`), JWT/RBAC, OpenAPI, unit/controller/concurrency/PostgreSQL tests
 
-## Stage 3: Order Management Service
-- `order-service` (port `8083`): order state machine, sync inventory reservation, transactional outbox
+## Stage 3: Order Management Service (Completed)
+- `order-service` (port `8083`): Flyway schema (`scaleflow_orders`), server-side pricing & snapshots, `Idempotency-Key` enforcement, lifecycle state machine (`PENDING`/`CONFIRMED`/`CANCELLED`/`FAILED`), REST `InventoryClient` Saga orchestration with compensation, unit/client/controller/PostgreSQL 14 tests
 
 ## Stage 4: Payment & Saga Workflow
 - `payment-service` (port `8084`): idempotent payment simulation, failure injection, Saga compensation verification

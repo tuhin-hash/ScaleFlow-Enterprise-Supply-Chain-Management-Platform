@@ -29,6 +29,7 @@
         <module>common-core</module>
         <module>auth-service</module>
         <module>inventory-service</module>
+        <module>order-service</module>
         <module>api-gateway</module>
     </modules>
 
