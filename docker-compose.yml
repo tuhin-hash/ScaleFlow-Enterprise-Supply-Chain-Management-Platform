@@ -1,3 +1,7 @@
+# OPTIONAL: Future containerized deployment reference.
+# Docker is NOT required for local ScaleFlow development on Windows.
+# See README.md for the native Windows setup (JDK 21 on D:, PostgreSQL 14, Maven Wrapper).
+
 services:
   postgres:
     image: postgres:16-alpine

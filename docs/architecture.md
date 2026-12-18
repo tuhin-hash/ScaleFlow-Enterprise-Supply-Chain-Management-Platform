@@ -66,12 +66,10 @@ Used only when the caller requires an immediate decision:
 - **Order Service -> Inventory Service**: Synchronous `POST /internal/inventory/reservations` during order placement so the user receives immediate feedback if stock is unavailable.
 - **Protection**: Timeouts (e.g., 2s connect, 3s read), Resilience4j circuit breaker, and correlation ID propagation.
 
-### 4.2 Asynchronous Event-Driven (Apache Kafka)
-Used for decoupled state propagation and Saga steps:
-- `order.created`, `order.confirmed`, `order.cancelled`
-- `payment.requested`, `payment.completed`, `payment.failed`
-- `shipment.created`, `shipment.updated`
-- `inventory.low-stock`
+## 4.2 Asynchronous Event-Driven Architecture (`EventPublisher` -> Future Kafka)
+- **Decoupled Event Abstraction**: Business services depend on a shared `EventPublisher` interface (`common-core`) rather than coupling directly to Kafka client APIs.
+- **Stage 1–4 Local Adapter**: In early local development, `InMemoryEventPublisher` dispatches `DomainEvent` envelopes to Spring application listeners / structured logs. **Note**: This in-memory adapter is for local development/testing only and does **not** provide Kafka's durability, partitioning, or consumer-group semantics.
+- **Stage 5+ Apache Kafka Adapter**: A `KafkaEventPublisher` implementation will publish outbox events to real Apache Kafka topics (`order.created`, `order.confirmed`, `order.cancelled`, `payment.requested`, `payment.completed`, `payment.failed`, `shipment.updated`, `inventory.low-stock`) with DLQ verification.
 
 ---
 
@@ -95,13 +93,16 @@ Every service that publishes critical domain events writes the event payload int
 
 ---
 
-## 6. Redis Caching & Invalidation Strategy
+## 6. Caching Strategy (Caffeine -> Future Redis)
 
-| Use Case | Service | Strategy | Invalidation |
-| :--- | :--- | :--- | :--- |
-| Product Catalog & Stock Summary | `inventory-service` | Cache-aside (`TTL = 5m`) | Explicit `@CacheEvict` / key deletion on product update, stock adjustment, reservation, commit, or release. |
-| Rate Limiting | `api-gateway` | Token-bucket via Spring Cloud Gateway `RedisRateLimiter` | Automatic sliding/token window expiry. |
-| Refresh Token Allowlist & Revoked JWTs | `auth-service` | Keyed by `jti` / `userId` with token TTL | Deleted on logout or password change; checked on refresh/revocation. |
+- **Stage 1–5 Local In-Memory Caching (Caffeine)**: Each service uses Spring Cache backed by **Caffeine** (`TTL` + bounded max size) for fast, zero-dependency local development (e.g., JWT revocation cache in `auth-service`, product/stock read-through in `inventory-service`).
+- **Stage 6+ Distributed Caching (Redis)**: When scaling across multiple service instances or adding distributed Gateway rate limiting, Spring Cache and token-revocation stores swap cleanly to **Redis** via configuration without changing business logic.
+
+| Use Case | Service | Stage 1–5 (Caffeine) | Stage 6+ (Redis) | Invalidation |
+| :--- | :--- | :--- | :--- | :--- |
+| Product Catalog & Stock Summary | `inventory-service` | Local Caffeine (`TTL = 5m`) | Redis Cache-aside (`TTL = 5m`) | Explicit `@CacheEvict` on mutations |
+| Revoked JWT `jti` Blacklist | `auth-service` / `api-gateway` | Local Caffeine (`TTL = 15m`) | Shared Redis key with token TTL | Added on logout; expires at token `exp` |
+| Rate Limiting | `api-gateway` | In-memory / Gateway filter | Redis `RedisRateLimiter` | Sliding/token window expiry |
 
 ---
 

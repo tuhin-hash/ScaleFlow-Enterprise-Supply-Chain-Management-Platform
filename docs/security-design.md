@@ -1,11 +1,11 @@
 # ScaleFlow – Security Design & Secret Management
 
-## 1. Authentication Architecture (JWT + Redis)
+## 1. Authentication Architecture (JWT + Caffeine / Future Redis)
 
 - **Password Storage**: Passwords are hashed using **BCrypt** (cost factor 12) in `auth-service`. Plaintext passwords are never logged or persisted.
-- **Access Tokens**: Short-lived signed **JWT** (`HS256` or `RS256`, 15-minute TTL) containing `sub` (userId), `email`, `roles`, `jti` (unique token ID), `iat`, and `exp`.
-- **Refresh Tokens**: Cryptographically random opaque tokens (7-day TTL), stored hashed in `scaleflow_auth.refresh_tokens` and tracked in Redis for fast rotation and revocation.
-- **Logout / Revocation**: On logout, the refresh token is invalidated and the active access token's `jti` is placed in a Redis revocation list until its natural `exp`.
+- **Access Tokens**: Short-lived signed **JWT** (`HS256`, 15-minute TTL) containing `sub` (userId), `email`, `roles`, `jti` (unique token ID), `iat`, and `exp`.
+- **Refresh Tokens**: Cryptographically random opaque tokens (7-day TTL), stored hashed in `scaleflow_auth.refresh_tokens` for rotation and revocation.
+- **Logout / Revocation**: On logout, the refresh token is revoked in PostgreSQL and the active access token's `jti` is recorded in a **Caffeine** revocation cache (until its natural `exp`), with a clean upgrade path to **Redis** in Stage 6 for multi-instance deployments.
 
 ---
 

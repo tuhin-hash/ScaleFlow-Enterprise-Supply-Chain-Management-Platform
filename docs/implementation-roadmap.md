@@ -1,45 +1,41 @@
-# ScaleFlow – Implementation Roadmap
+# ScaleFlow – Implementation Roadmap (Docker-Free Native Windows)
 
-This roadmap breaks ScaleFlow delivery into incremental, verifiable milestones. Each milestone concludes with automated tests and a clean Git commit on `main`.
+This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:\`**, **PostgreSQL 14 on `localhost:5434`**, **Maven Wrapper (`D:\.m2`)**, **Node.js/npm (`D:\npm-cache`)**). Docker is not required.
 
 ---
 
-## Phase 0: Repository Audit & Project Foundation (Current)
+## Phase 0 & 0.5: Audit, Architecture & Environment Preparation (Completed)
 - Environment & GitHub repository audit
-- Architecture, database, API, security, and roadmap documentation (`docs/`)
-- Root project structure (`backend/`, `frontend/`, `infra/`), `.gitignore`, `.env.example`, `docker-compose.yml`
-- Engineering standards and health-check strategy
+- Architecture, database, API, security, and engineering standards documentation
+- Maven Wrapper (`D:\.m2`), npm cache (`D:\npm-cache`), and session env script (`scripts/dev-env.ps1`)
 
-## Phase 1: Shared Core Library & Infrastructure Bring-Up
-- Start PostgreSQL (multi-DB init script), Redis, and Apache Kafka via Docker Compose
-- Create shared Maven parent POM (`backend/pom.xml`) and `common-core` module (`ApiResponse`, `GlobalExceptionHandler`, correlation ID filter, Kafka event envelope)
-- Verify `api-gateway` and `auth-service` boot with `/actuator/health`
+## Phase 0.6 & Stage 1: Docker-Free Migration, Auth Service & API Gateway (Current)
+- Portable Eclipse Temurin JDK 21 on `D:\Java\jdk-21`
+- Update architecture & developer docs for Docker-free workflow (Caffeine + `EventPublisher` abstraction)
+- Multi-module Maven parent (`backend/pom.xml`) and `common-core` (`ApiResponse`, `GlobalExceptionHandler`, `EventPublisher`, `InMemoryEventPublisher`)
+- `auth-service` (port `8081`): registration, login, BCrypt, JWT access/refresh tokens, RBAC, Flyway migrations, audit logs
+- `api-gateway` (port `8080`): Spring Cloud Gateway routing, JWT validation filter, consistent JSON error responses, `/actuator/health`
+- Unit & integration tests (JUnit 5 + Mockito)
 
-## Phase 2: Authentication & API Gateway
-- Implement `auth-service` (Flyway schema, BCrypt, JWT access/refresh tokens, Redis revocation, RBAC)
-- Implement `api-gateway` (routing, CORS, JWT filter, Redis rate limiter, Swagger aggregation)
-- Unit & integration tests for auth flows and gateway security
+## Stage 2: Product & Inventory Service
+- `inventory-service` (port `8082`): product catalog, warehouse stock, `@Version` optimistic locking, reservation/commit/release, Caffeine caching + invalidation
 
-## Phase 3: Product & Inventory Service
-- Implement `inventory-service` (catalog CRUD, warehouse stock, `@Version` optimistic locking, reservation/commit/release endpoints, Redis caching + invalidation)
-- Unit & concurrency tests for stock reservation and cache eviction
+## Stage 3: Order Management Service
+- `order-service` (port `8083`): order state machine, sync inventory reservation, transactional outbox
 
-## Phase 4: Order & Payment Saga
-- Implement `order-service` (order state machine, sync inventory reservation, transactional outbox)
-- Implement `payment-service` (idempotent payment execution, failure simulation mode, outbox)
-- End-to-end Saga verification: happy path (`CONFIRMED`) and compensation path (`payment.failed` -> stock released)
+## Stage 4: Payment & Saga Workflow
+- `payment-service` (port `8084`): idempotent payment simulation, failure injection, Saga compensation verification
 
-## Phase 5: Supplier, Shipment & Notification Services
-- Implement `shipment-service` (supplier CRUD, shipment creation on `order.confirmed`, milestone tracking)
-- Implement `notification-service` (Kafka consumers, retry + DLQ handling, notification audit log)
-- Integration tests for Kafka DLQ routing and idempotent consumption
+## Stage 5: Native Apache Kafka & Notification/Shipment Services
+- Install/configure native Windows Apache Kafka (KRaft mode)
+- Implement `KafkaEventPublisher` + DLQ handling
+- `shipment-service` (`8085`) and `notification-service` (`8086`)
 
-## Phase 6: React + TypeScript Frontend
-- Initialize Vite + React + TypeScript + Tailwind CSS app in `frontend/`
-- Implement role-aware dashboards (Customer Catalog/Orders, Warehouse Inventory, Supplier Shipments, Admin Overview)
-- Connect to `api-gateway` with JWT refresh interceptor
+## Stage 6: Distributed Redis Caching & Rate Limiting
+- Integrate Redis-compatible cache & distributed JWT revocation / Gateway rate limiting
 
-## Phase 7: End-to-End Verification & Polish
-- Full Docker Compose stack smoke test
-- Unit & integration test suite verification across all modules
-- Final documentation and demo readiness review
+## Stage 7: React + TypeScript Dashboard
+- Vite + React + TypeScript + Tailwind CSS SPA in `frontend/`
+
+## Stage 8: Automated Testing & Performance Validation
+- Full end-to-end test suite and load/performance validation

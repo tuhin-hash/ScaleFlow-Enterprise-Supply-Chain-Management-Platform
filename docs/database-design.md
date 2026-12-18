@@ -2,7 +2,7 @@
 
 ## 1. Database-per-Service Strategy
 
-ScaleFlow uses **PostgreSQL** with strict **database-per-service isolation**. Each stateful microservice owns its own dedicated database (and credentials in production), ensuring zero cross-service table joins and independent schema evolution.
+ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with strict **database-per-service isolation**. Each stateful microservice owns its own dedicated database (and credentials in production), ensuring zero cross-service table joins and independent schema evolution.
 
 | Service | PostgreSQL Database | Owns |
 | :--- | :--- | :--- |
@@ -29,6 +29,7 @@ ScaleFlow uses **PostgreSQL** with strict **database-per-service isolation**. Ea
 ### 3.1 `scaleflow_auth` (`auth-service`)
 - `users`: `id (UUID PK)`, `email (UNIQUE)`, `password_hash`, `full_name`, `role`, `enabled`, `created_at`, `updated_at`
 - `refresh_tokens`: `id (UUID PK)`, `user_id (FK)`, `token_hash (UNIQUE)`, `expires_at`, `revoked`, `created_at`
+- `auth_audit_logs`: `id (UUID PK)`, `user_id`, `email`, `event_type`, `success`, `details`, `correlation_id`, `occurred_at`
 
 ### 3.2 `scaleflow_inventory` (`inventory-service`)
 - `products`: `id (UUID PK)`, `sku (UNIQUE)`, `name`, `description`, `category`, `unit_price (NUMERIC(12,2))`, `active`, `created_at`, `updated_at`

@@ -24,7 +24,8 @@ All REST endpoints return `ApiResponse<T>` (`success`, `data`, `error`, `timesta
 
 ## 6. Unit & Integration Testing Standards
 - **Unit Tests**: JUnit 5 + Mockito (`*Test.java`). Fast, isolated, no external network/DB dependencies.
-- **Integration Tests**: `@SpringBootTest` + MockMvc / WebTestClient + Testcontainers (PostgreSQL/Kafka/Redis) (`*IT.java`).
+- **Integration Tests**: `@SpringBootTest` + `MockMvc` / `WebTestClient` (`*IT.java` / `*IntegrationTest.java`), using H2 in PostgreSQL compatibility mode or a dedicated test database on local PostgreSQL 14 (no Docker required).
+- **Build & Cache Discipline**: Backend tests run via `backend\mvnw.cmd test` with dependencies stored in `D:\.m2`; frontend tests run with npm cache at `D:\npm-cache`.
 - No feature is considered complete or verified until its relevant tests are executed and observed passing.
 
 ## 7. Secret Management

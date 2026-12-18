@@ -1,65 +1,56 @@
 # ScaleFlow – Enterprise Supply Chain Management Platform
 
-ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform built with **Java 21**, **Spring Boot 3**, **PostgreSQL**, **Redis**, **Apache Kafka**, and **React + TypeScript + Tailwind CSS**.
+ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform built with **Java 21**, **Spring Boot 3**, **PostgreSQL 14**, **Caffeine** (with future **Redis**), an **EventPublisher** abstraction (with future **Apache Kafka**), and **React + TypeScript + Tailwind CSS**.
 
-> **Current Status**: Phase 0 (Repository Audit, Architecture Design & Project Foundation) complete.
+**Docker is not required for development.** ScaleFlow runs natively on Windows using a portable JDK 21 on `D:\`, Maven Wrapper, Node.js/npm, and the local PostgreSQL 14 service.
 
 ---
 
 ## Architecture & Documentation
 
-- [System Architecture](docs/architecture.md) — Service boundaries, Saga & Transactional Outbox, Redis caching, Kafka eventing, observability
-- [Database Design](docs/database-design.md) — Database-per-service ownership, Flyway migrations, optimistic locking, transaction boundaries
-- [API & Event Design](docs/api-design.md) — Standard `ApiResponse<T>` envelope, REST endpoints, Kafka topic & DLQ contracts, OpenAPI
-- [Security Design](docs/security-design.md) — JWT + Redis revocation, RBAC roles, gateway propagation, secret management
+- [System Architecture](docs/architecture.md) — Service boundaries, Caffeine caching, `EventPublisher` abstraction, Saga & Outbox, future Kafka/Redis
+- [Database Design](docs/database-design.md) — PostgreSQL 14 database-per-service ownership, Flyway migrations, transaction boundaries
+- [API & Event Design](docs/api-design.md) — Standard `ApiResponse<T>` envelope, REST endpoints, event contracts, OpenAPI
+- [Security Design](docs/security-design.md) — JWT + Caffeine/Redis revocation, RBAC roles, gateway propagation, secret management
 - [Engineering Standards](docs/engineering-standards.md) — Validation, exception handling, structured JSON logging, testing standards
-- [Implementation Roadmap](docs/implementation-roadmap.md) — Phased delivery plan (Phases 0–7)
+- [Implementation Roadmap](docs/implementation-roadmap.md) — Staged Docker-free delivery plan
 
 ---
 
-## Repository Structure
+## Native Windows Development Setup (No Docker)
 
-```text
-ScaleFlow/
-├── backend/
-│   ├── config/                 # Shared Spring & Logback configuration templates
-│   ├── common-core/            # Shared DTOs, ApiResponse, exception & logging utilities (Phase 1)
-│   ├── api-gateway/            # Spring Cloud Gateway, rate limiting, JWT validation
-│   ├── auth-service/           # Identity, JWT & refresh tokens, RBAC
-│   ├── inventory-service/      # Product catalog, warehouse stock, reservations, Redis cache
-│   ├── order-service/          # Order lifecycle, Saga orchestration, transactional outbox
-│   ├── payment-service/        # Idempotent payment simulation & failure injection
-│   ├── shipment-service/       # Supplier registry & shipment milestone tracking
-│   └── notification-service/   # Kafka event consumer, audit log, retry & DLQ
-├── frontend/                   # React + TypeScript + Tailwind CSS SPA (Phase 6)
-├── infra/
-│   └── postgres/               # Local multi-database initialization scripts
-├── docs/                       # Architecture, DB, API, Security & Engineering docs
-├── docker-compose.yml          # Local infrastructure (PostgreSQL, Redis, Kafka)
-├── .env.example                # Environment variable template (never commit .env)
-└── .gitignore
+### Tooling & Cache Locations (`D:\` Drive Preserved)
+- **JDK 21**: Portable Eclipse Temurin JDK 21 at `D:\Java\jdk-21`
+- **Maven Wrapper & Repository**: `backend\mvnw.cmd` with local repository at `D:\.m2` (`backend\.mvn\maven.config`)
+- **npm Cache**: `D:\npm-cache` (`frontend\.npmrc`)
+- **PostgreSQL 14**: Existing Windows service `postgresql-x64-14` on `localhost:5434`
+
+### Session Setup
+Run the project-local environment script in PowerShell (does not modify global Windows environment variables):
+```powershell
+. .\scripts\dev-env.ps1
 ```
 
----
+### Environment Variables
+Copy `.env.example` to `.env` (never commit `.env`) and supply your local PostgreSQL credentials and JWT secret:
+```powershell
+Copy-Item .env.example .env
+```
 
-## Local Infrastructure Quickstart (Phase 1+)
+### Database Initialization
+Run [init-databases.sql](file:///D:/capgemini2/infra/postgres/init-databases.sql) against PostgreSQL 14 (`localhost:5434`) as a PostgreSQL superuser to create the isolated per-service databases (`scaleflow_auth`, `scaleflow_inventory`, etc.).
 
-1. Copy `.env.example` to `.env` and set local development credentials:
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-2. Start PostgreSQL, Redis, and Apache Kafka (KRaft mode):
-   ```powershell
-   docker compose up -d
-   ```
-3. Verify infrastructure health:
-   ```powershell
-   docker compose ps
-   ```
+### Running Services Locally (Stage 1)
+```powershell
+cd backend
+.\mvnw.cmd -pl auth-service spring-boot:run
+.\mvnw.cmd -pl api-gateway spring-boot:run
+```
 
-## Health-Check Strategy
-
+### Health-Check Strategy
 Every backend service exposes Spring Boot Actuator endpoints:
 - `GET /actuator/health` (with `liveness` and `readiness` groups)
 - `GET /actuator/info`
 - `GET /actuator/metrics`
+
+*(Note: `docker-compose.yml` is kept strictly as an optional future deployment reference.)*
