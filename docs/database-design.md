@@ -48,11 +48,15 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
 - `payment_transactions`: `id (UUID PK)`, `payment_id (FK -> payments)`, `transaction_type (CHARGE | REFUND)`, `transaction_status (INITIATED | SUCCEEDED | FAILED)`, `amount (NUMERIC(12,2))`, `provider_response`, `created_at`
 - `refunds`: `id (UUID PK)`, `payment_id (FK -> payments)`, `refund_reference (UNIQUE)`, `amount (NUMERIC(12,2))`, `status (SUCCEEDED | FAILED)`, `idempotency_key`, `request_hash`, `reason`, `created_at`, `updated_at`, `UNIQUE(payment_id, idempotency_key)`
 
-### 3.5 `scaleflow_shipments` (`shipment-service`)
-- `suppliers`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `contact_email`, `lead_time_days`, `status (ACTIVE | INACTIVE)`, `created_at`
-- `shipments`: `id (UUID PK)`, `order_id (UUID UNIQUE)`, `tracking_number (UNIQUE)`, `carrier`, `status (CREATED | DISPATCHED | IN_TRANSIT | DELIVERED | DELAYED)`, `estimated_delivery`, `created_at`, `updated_at`
-- `shipment_events`: `id (UUID PK)`, `shipment_id (FK)`, `status`, `location`, `notes`, `occurred_at`
-- `outbox_events` & `processed_events`
+### 3.5 `scaleflow_suppliers` (`supplier-service`) & `scaleflow_shipments` (`shipment-service`)
+- **`scaleflow_suppliers`**:
+  - `suppliers`: `id (UUID PK)`, `supplier_code (UNIQUE)`, `company_name`, `contact_person`, `email`, `phone`, `address`, `city`, `state`, `country`, `postal_code`, `status (ACTIVE | INACTIVE | SUSPENDED)`, `created_at`, `updated_at`
+  - `supplier_products`: `id (UUID PK)`, `supplier_id (FK -> suppliers)`, `product_id (UUID)`, `supplier_sku`, `unit_cost (NUMERIC(12,2))`, `minimum_order_quantity`, `lead_time_days`, `availability_status`, `created_at`, `UNIQUE(supplier_id, product_id)`
+  - `purchase_orders`, `purchase_order_items`, `purchase_order_status_history`
+- **`scaleflow_shipments`**:
+  - `shipments`: `id (UUID PK)`, `shipment_number (UNIQUE)`, `order_id (UUID)`, `customer_id (UUID)`, `purchase_order_id (UUID)`, `shipment_type (CUSTOMER_ORDER | SUPPLIER_INBOUND)`, `origin_address`, `destination_address`, `carrier_name`, `tracking_number (UNIQUE)`, `status`, `estimated_delivery_date`, `actual_delivery_date`, `version (BIGINT)`, `created_at`, `updated_at`
+  - `shipment_tracking_events`: `id (UUID PK)`, `shipment_id (FK -> shipments)`, `previous_status`, `new_status`, `location`, `description`, `event_timestamp`
+  - `shipment_receipt_records`: `id (UUID PK)`, `shipment_id (FK -> shipments)`, `purchase_order_id`, `warehouse_id`, `idempotency_key`, `status (PENDING_INVENTORY | COMPLETED | FAILED)`, `failure_reason`, `items_summary`, `UNIQUE(shipment_id, idempotency_key)`
 
 ### 3.6 `scaleflow_notifications` (`notification-service`)
 - `notifications`: `id (UUID PK)`, `recipient`, `channel (EMAIL | WEBHOOK | IN_APP)`, `event_type`, `subject`, `body`, `status (PENDING | SENT | FAILED)`, `attempts (INT)`, `created_at`, `sent_at`

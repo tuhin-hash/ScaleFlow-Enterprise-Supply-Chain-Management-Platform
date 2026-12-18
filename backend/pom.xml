@@ -31,6 +31,8 @@
         <module>inventory-service</module>
         <module>order-service</module>
         <module>payment-service</module>
+        <module>supplier-service</module>
+        <module>shipment-service</module>
         <module>api-gateway</module>
     </modules>
 

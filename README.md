@@ -40,7 +40,7 @@ Copy-Item .env.example .env
 ### Database Initialization
 Run [init-databases.sql](file:///D:/capgemini2/infra/postgres/init-databases.sql) against PostgreSQL 14 (`localhost:5434`) as a PostgreSQL superuser to create the isolated per-service databases (`scaleflow_auth`, `scaleflow_inventory`, etc.).
 
-### Running Services Locally (Stages 1–4)
+### Running Services Locally (Stages 1–5)
 ```powershell
 . .\scripts\dev-env.ps1
 . .\scripts\load-env.ps1
@@ -49,6 +49,8 @@ cd backend
 .\mvnw.cmd -pl inventory-service -am spring-boot:run
 .\mvnw.cmd -pl payment-service -am spring-boot:run
 .\mvnw.cmd -pl order-service -am spring-boot:run
+.\mvnw.cmd -pl supplier-service -am spring-boot:run
+.\mvnw.cmd -pl shipment-service -am spring-boot:run
 .\mvnw.cmd -pl api-gateway -am spring-boot:run
 ```
 
@@ -57,6 +59,8 @@ cd backend
 - `inventory-service` (`8082`): Categories, products (SKU uniqueness, search/filter/pagination), warehouses, stock adjustments, `@Version` optimistic-locking reservations & releases, Caffeine cache, Flyway (`scaleflow_inventory`)
 - `order-service` (`8083`): Order creation with server-side pricing & snapshots, `Idempotency-Key` enforcement, lifecycle (`PENDING`/`PAYMENT_PENDING`/`CONFIRMED`/`CANCELLED`/`FAILED`), REST `InventoryClient` & `PaymentClient` Saga orchestration with compensation/refund, Flyway (`scaleflow_orders`)
 - `payment-service` (`8084`): Simulated payment processing (`SimulatedPaymentProvider` — no real money), idempotency, transaction audit trail, full & partial refunds, Flyway (`scaleflow_payments`)
+- `supplier-service` (`8085`): Supplier registry, supplier product catalogue, purchase order lifecycle (`DRAFT`/`SUBMITTED`/`ACKNOWLEDGED`/`PARTIALLY_RECEIVED`/`RECEIVED`/`CANCELLED`), Flyway (`scaleflow_suppliers`)
+- `shipment-service` (`8086`): Customer order shipments, supplier inbound shipments, tracking timeline, idempotent inbound delivery receipt integrating `inventory-service` & `supplier-service` via REST, Flyway (`scaleflow_shipments`)
 - `api-gateway` (`8080`): Central routing, JWT validation, correlation ID injection, structured JSON error responses
 
 ### Health-Check Strategy

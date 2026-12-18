@@ -15,11 +15,12 @@ Role-based access control is enforced at the API Gateway (coarse-grained route p
 
 | Role | Capabilities |
 | :--- | :--- |
-| `ADMIN` | Full platform access, user/role management, supplier & system oversight |
-| `PROCUREMENT_OFFICER` | Manage suppliers, review low-stock alerts, approve procurement |
-| `WAREHOUSE_MANAGER` | Manage products, adjust warehouse inventory, dispatch shipments |
-| `SUPPLIER` | View assigned fulfillments and update shipment transit milestones |
-| `CUSTOMER` | Browse catalog, place/cancel own orders, view own payments & shipments |
+| `ADMIN` | Full platform access across auth, inventory, orders, payments, suppliers, POs, and shipments |
+| `PROCUREMENT_MANAGER` / `PROCUREMENT_OFFICER` | Manage suppliers, supplier catalogues, purchase orders, and initiate inbound shipments |
+| `WAREHOUSE_MANAGER` | Manage products/warehouses, adjust inventory, process inbound delivery receipts, and advance shipments |
+| `SUPPLIER` | Acknowledge purchase orders |
+| `SUPPORT` | Read-only access to shipment tracking information |
+| `CUSTOMER` | Browse catalog, place/cancel own orders, manage own payments, and view own customer shipments |
 
 ---
 

@@ -81,10 +81,16 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 - `POST /api/v1/payments/{id}/refund` – Execute full or partial refund (requires `Idempotency-Key` header; enforces `totalRefunded <= payment.amount`)
 - `GET  /api/v1/payments/{id}/transactions` – Retrieve payment transaction audit trail (`CHARGE` / `REFUND`)
 
-### Supplier & Shipment Service (`/api/v1/suppliers`, `/api/v1/shipments`)
-- `GET  /api/v1/suppliers` / `POST /api/v1/suppliers` – Manage suppliers (`PROCUREMENT_OFFICER`, `ADMIN`)
-- `GET  /api/v1/shipments/{orderId}` – Track shipment status & timeline
-- `PATCH /api/v1/shipments/{id}/status` – Update shipment milestone (`SUPPLIER`, `WAREHOUSE_MANAGER`)
+### Supplier & Purchase Order Service (`/api/v1/suppliers`, `/api/v1/purchase-orders`)
+- `POST /api/v1/suppliers` / `PUT /api/v1/suppliers/{id}` / `GET /api/v1/suppliers` – Register, update, search (`companyName`, `city`, `status`), activate/deactivate suppliers (`ADMIN`, `PROCUREMENT_MANAGER`, `PROCUREMENT_OFFICER`)
+- `POST /api/v1/suppliers/{supplierId}/products` / `GET /api/v1/suppliers/{supplierId}/products` / `GET /api/v1/suppliers/products/{productId}` – Supplier product catalogue & pricing
+- `POST /api/v1/purchase-orders` / `POST /api/v1/purchase-orders/{id}/submit` / `acknowledge` / `receive` / `cancel` – Purchase order procurement lifecycle
+
+### Shipment Service (`/api/v1/shipments`)
+- `POST /api/v1/shipments` – Create `CUSTOMER_ORDER` (validates `CONFIRMED` order) or `SUPPLIER_INBOUND` (validates `ACKNOWLEDGED`/`PARTIALLY_RECEIVED` PO) shipment
+- `PUT  /api/v1/shipments/{id}/carrier` & `POST /api/v1/shipments/{id}/status` – Update carrier/tracking & advance shipment lifecycle
+- `POST /api/v1/shipments/{id}/inbound-deliveries` – Idempotent inbound delivery receipt (`Idempotency-Key` required; adjusts stock in `inventory-service` and updates PO received quantities in `supplier-service`)
+- `GET  /api/v1/shipments/{id}` / `/tracking/{trackingNumber}` / `/order/{orderId}` / `/purchase-order/{purchaseOrderId}` – Retrieve & track shipments
 
 ### Notification Service (`/api/v1/notifications`)
 - `GET  /api/v1/notifications` – View user/system notification audit log

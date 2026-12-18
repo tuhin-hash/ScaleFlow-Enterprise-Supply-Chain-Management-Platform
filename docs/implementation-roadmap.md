@@ -27,10 +27,10 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 - `payment-service` (port `8084`): Flyway schema (`scaleflow_payments`), `PaymentProvider` / `SimulatedPaymentProvider` (deterministic `SUCCESS`/`DECLINED`/`TIMEOUT`/`FAILURE`), idempotency, transaction history, full & partial refunds, JWT/RBAC, unit/controller/PostgreSQL 14 tests
 - `order-service` (`V2` Flyway migration): `PAYMENT_PENDING` state, `PaymentClient` integration, inventory compensation on payment failure/timeout, refund-before-cancel on paid orders
 
-## Stage 5: Native Apache Kafka & Notification/Shipment Services
-- Install/configure native Windows Apache Kafka (KRaft mode)
-- Implement `KafkaEventPublisher` + DLQ handling
-- `shipment-service` (`8085`) and `notification-service` (`8086`)
+## Stage 5: Supplier & Shipment Management Services (Completed)
+- `supplier-service` (`8085`): supplier registry, supplier product catalogue, purchase order lifecycle (`DRAFT`..`RECEIVED`/`CANCELLED`), Flyway (`scaleflow_suppliers`)
+- `shipment-service` (`8086`): customer & inbound shipments, tracking history, idempotent inbound delivery receipt integrating `inventory-service` + `supplier-service`, Flyway (`scaleflow_shipments`)
+- Future: Native Apache Kafka `KafkaEventPublisher` + `notification-service` (`8087`)
 
 ## Stage 6: Distributed Redis Caching & Rate Limiting
 - Integrate Redis-compatible cache & distributed JWT revocation / Gateway rate limiting
