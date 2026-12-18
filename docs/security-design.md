@@ -1,0 +1,49 @@
+# ScaleFlow – Security Design & Secret Management
+
+## 1. Authentication Architecture (JWT + Redis)
+
+- **Password Storage**: Passwords are hashed using **BCrypt** (cost factor 12) in `auth-service`. Plaintext passwords are never logged or persisted.
+- **Access Tokens**: Short-lived signed **JWT** (`HS256` or `RS256`, 15-minute TTL) containing `sub` (userId), `email`, `roles`, `jti` (unique token ID), `iat`, and `exp`.
+- **Refresh Tokens**: Cryptographically random opaque tokens (7-day TTL), stored hashed in `scaleflow_auth.refresh_tokens` and tracked in Redis for fast rotation and revocation.
+- **Logout / Revocation**: On logout, the refresh token is invalidated and the active access token's `jti` is placed in a Redis revocation list until its natural `exp`.
+
+---
+
+## 2. Authorization & RBAC Matrix
+
+Role-based access control is enforced at the API Gateway (coarse-grained route protection) and at each microservice via Spring Security `@PreAuthorize` (fine-grained method security).
+
+| Role | Capabilities |
+| :--- | :--- |
+| `ADMIN` | Full platform access, user/role management, supplier & system oversight |
+| `PROCUREMENT_OFFICER` | Manage suppliers, review low-stock alerts, approve procurement |
+| `WAREHOUSE_MANAGER` | Manage products, adjust warehouse inventory, dispatch shipments |
+| `SUPPLIER` | View assigned fulfillments and update shipment transit milestones |
+| `CUSTOMER` | Browse catalog, place/cancel own orders, view own payments & shipments |
+
+---
+
+## 3. Gateway-to-Service Identity Propagation
+1. Client sends `Authorization: Bearer <jwt>` to `api-gateway`.
+2. Gateway validates signature, expiration, and revocation status.
+3. Gateway strips any client-spoofed internal headers and injects:
+   - `X-User-Id`
+   - `X-User-Roles`
+   - `X-Correlation-Id`
+4. Downstream services also validate service-level security context and enforce ownership checks (e.g., a `CUSTOMER` can only read their own orders).
+
+---
+
+## 4. Input Validation & Hardening
+- **Request Validation**: All DTOs use `jakarta.validation` constraints (`@NotBlank`, `@Email`, `@Positive`, `@Size`, `@Valid`) with a centralized `@RestControllerAdvice` returning sanitized field errors without stack traces.
+- **CORS**: Restricted at `api-gateway` to configured frontend origins (e.g., `http://localhost:5173` in local dev).
+- **Rate Limiting**: Redis-backed token-bucket rate limiting at `api-gateway` (stricter limits on `/api/v1/auth/login` and `/api/v1/auth/register`).
+- **SQL Injection Prevention**: Parameterized JPA/Hibernate queries only; no string-concatenated native SQL.
+
+---
+
+## 5. Secret Management Rules
+1. **No Secrets in Git**: `.env`, private keys, passwords, and API tokens are strictly excluded via `.gitignore`.
+2. **`.env.example` Template**: Only placeholder/example values are committed in `.env.example`.
+3. **Environment Injection**: Services read secrets exclusively from environment variables (`SPRING_DATASOURCE_PASSWORD`, `JWT_SECRET`, etc.).
+4. **Log Redaction**: Authorization headers, JWTs, and passwords are never written to application logs.

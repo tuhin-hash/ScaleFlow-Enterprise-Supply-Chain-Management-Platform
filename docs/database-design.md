@@ -1,0 +1,64 @@
+# ScaleFlow – Database Design & Data Ownership
+
+## 1. Database-per-Service Strategy
+
+ScaleFlow uses **PostgreSQL** with strict **database-per-service isolation**. Each stateful microservice owns its own dedicated database (and credentials in production), ensuring zero cross-service table joins and independent schema evolution.
+
+| Service | PostgreSQL Database | Owns |
+| :--- | :--- | :--- |
+| `auth-service` | `scaleflow_auth` | Users, roles, refresh token metadata |
+| `inventory-service` | `scaleflow_inventory` | Products, warehouses, stock levels, stock reservations, outbox |
+| `order-service` | `scaleflow_orders` | Orders, order items, saga state, outbox, processed events |
+| `payment-service` | `scaleflow_payments` | Payment transactions, idempotency records, outbox, processed events |
+| `shipment-service` | `scaleflow_shipments` | Suppliers, shipments, tracking events, outbox, processed events |
+| `notification-service` | `scaleflow_notifications` | Notification logs, delivery status, processed events |
+| `api-gateway` | *Stateless* | Uses Redis only for rate limiting |
+
+---
+
+## 2. Migration Strategy (Flyway)
+- **Tool**: Flyway (`org.flywaydb:flyway-core` + `flyway-database-postgresql`).
+- **Location**: `src/main/resources/db/migration/V{version}__{description}.sql` inside each service.
+- **Hibernate Setting**: `spring.jpa.hibernate.ddl-auto=validate` in all environments so Hibernate verifies entity mappings against Flyway-managed schemas rather than mutating tables automatically.
+- **Zero-Downtime Discipline**: Migrations are append-only (`V1__...`, `V2__...`); existing applied migrations are never edited after commit.
+
+---
+
+## 3. Core Schemas by Service
+
+### 3.1 `scaleflow_auth` (`auth-service`)
+- `users`: `id (UUID PK)`, `email (UNIQUE)`, `password_hash`, `full_name`, `role`, `enabled`, `created_at`, `updated_at`
+- `refresh_tokens`: `id (UUID PK)`, `user_id (FK)`, `token_hash (UNIQUE)`, `expires_at`, `revoked`, `created_at`
+
+### 3.2 `scaleflow_inventory` (`inventory-service`)
+- `products`: `id (UUID PK)`, `sku (UNIQUE)`, `name`, `description`, `category`, `unit_price (NUMERIC(12,2))`, `active`, `created_at`, `updated_at`
+- `warehouses`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `location`, `active`
+- `inventory_items`: `id (UUID PK)`, `product_id (FK)`, `warehouse_id (FK)`, `available_qty (INT)`, `reserved_qty (INT)`, `reorder_threshold (INT)`, `version (BIGINT)` — **optimistic lock column** (`@Version`)
+- `stock_reservations`: `id (UUID PK)`, `order_id (UUID)`, `product_id (FK)`, `warehouse_id (FK)`, `quantity (INT)`, `status (RESERVED | COMMITTED | RELEASED | EXPIRED)`, `expires_at`, `created_at`
+- `outbox_events`: `id (UUID PK)`, `aggregate_type`, `aggregate_id`, `event_type`, `payload (JSONB)`, `status (PENDING | SENT)`, `created_at`, `sent_at`
+
+### 3.3 `scaleflow_orders` (`order-service`)
+- `orders`: `id (UUID PK)`, `order_number (UNIQUE)`, `customer_id (UUID)`, `status (PENDING | INVENTORY_RESERVED | PAYMENT_PENDING | CONFIRMED | SHIPPED | DELIVERED | CANCELLED | FAILED)`, `total_amount (NUMERIC(12,2))`, `currency`, `failure_reason`, `version (BIGINT)`, `created_at`, `updated_at`
+- `order_items`: `id (UUID PK)`, `order_id (FK)`, `product_id (UUID)`, `sku`, `quantity (INT)`, `unit_price (NUMERIC(12,2))`, `reservation_id (UUID)`
+- `outbox_events` & `processed_events` (`event_id UUID PK`, `processed_at`)
+
+### 3.4 `scaleflow_payments` (`payment-service`)
+- `payments`: `id (UUID PK)`, `order_id (UUID)`, `idempotency_key (UNIQUE VARCHAR(128))`, `amount (NUMERIC(12,2))`, `currency`, `status (INITIATED | SUCCEEDED | FAILED)`, `provider_ref`, `failure_reason`, `created_at`, `updated_at`
+- `outbox_events` & `processed_events`
+
+### 3.5 `scaleflow_shipments` (`shipment-service`)
+- `suppliers`: `id (UUID PK)`, `code (UNIQUE)`, `name`, `contact_email`, `lead_time_days`, `status (ACTIVE | INACTIVE)`, `created_at`
+- `shipments`: `id (UUID PK)`, `order_id (UUID UNIQUE)`, `tracking_number (UNIQUE)`, `carrier`, `status (CREATED | DISPATCHED | IN_TRANSIT | DELIVERED | DELAYED)`, `estimated_delivery`, `created_at`, `updated_at`
+- `shipment_events`: `id (UUID PK)`, `shipment_id (FK)`, `status`, `location`, `notes`, `occurred_at`
+- `outbox_events` & `processed_events`
+
+### 3.6 `scaleflow_notifications` (`notification-service`)
+- `notifications`: `id (UUID PK)`, `recipient`, `channel (EMAIL | WEBHOOK | IN_APP)`, `event_type`, `subject`, `body`, `status (PENDING | SENT | FAILED)`, `attempts (INT)`, `created_at`, `sent_at`
+- `processed_events`: `event_id (UUID PK)`, `event_type`, `processed_at`
+
+---
+
+## 4. Transaction Boundaries & Concurrency Control
+1. **Local ACID Transactions**: `@Transactional` boundaries wrap only single-service database operations (including writing to `outbox_events`). External HTTP or Kafka calls are **never** executed inside a long-held DB transaction if avoidable; outbox relay runs asynchronously.
+2. **Optimistic Locking**: `inventory_items.version` and `orders.version` prevent lost updates during concurrent stock reservations or status transitions. Conflicts return `409 Conflict` or trigger bounded retry.
+3. **Idempotency Constraint**: `payments.idempotency_key` has a `UNIQUE` index so concurrent duplicate payment requests cannot double-charge.

@@ -1,0 +1,111 @@
+# ScaleFlow – System Architecture
+
+## 1. Architectural Vision & Principles
+
+**ScaleFlow** is an Enterprise Supply Chain Management Platform designed around **domain-driven microservice boundaries**, **database-per-service isolation**, and **event-driven eventual consistency**.
+
+### Core Design Principles
+1. **Purposeful Service Boundaries**: Each service owns a distinct business capability and its own persistent state. No service shares tables or directly queries another service's database.
+2. **No Distributed 2PC Transactions**: Cross-service workflows (such as order placement -> inventory reservation -> payment -> shipment) do **not** rely on distributed two-phase commit. Instead, ScaleFlow uses the **Saga pattern** with compensating transactions and the **Transactional Outbox pattern** for reliable event emission.
+3. **Explicit Failure Handling**: Network calls use bounded timeouts and circuit breakers; Kafka consumers use idempotent event deduplication, exponential-backoff retries, and Dead-Letter Queues (DLQs).
+4. **Edge Security & Zero-Trust Propagation**: The API Gateway terminates external traffic, enforces rate limits, validates JWT signatures, and propagates verified identity headers downstream.
+
+---
+
+## 2. High-Level System Diagram
+
+```mermaid
+flowchart LR
+    Client["React + TypeScript SPA"] -->|"HTTPS / REST"| GW["API Gateway (8080)"]
+
+    GW --> AUTH["Auth Service (8081)"]
+    GW --> INV["Inventory Service (8082)"]
+    GW --> ORD["Order Service (8083)"]
+    GW --> PAY["Payment Service (8084)"]
+    GW --> SHIP["Shipment Service (8085)"]
+    GW --> NOTIF["Notification Service (8086)"]
+
+    ORD -->|"Sync REST: Reserve / Release Stock"| INV
+
+    ORD -->|"Outbox -> Kafka"| KAFKA[("Apache Kafka")]
+    PAY -->|"Outbox -> Kafka"| KAFKA
+    INV -->|"Outbox -> Kafka"| KAFKA
+    SHIP -->|"Outbox -> Kafka"| KAFKA
+
+    KAFKA -->|"order.*, payment.*, shipment.*, inventory.*"| NOTIF
+    KAFKA -->|"payment.completed / payment.failed"| ORD
+    KAFKA -->|"order.confirmed"| SHIP
+    KAFKA -->|"order.confirmed / order.cancelled"| INV
+
+    GW <--> REDIS[("Redis")]
+    AUTH <--> REDIS
+    INV <--> REDIS
+```
+
+---
+
+## 3. Microservice Responsibilities & Justification
+
+| Service | Port | Bounded Context & Responsibility | Why It Exists Separately |
+| :--- | :--- | :--- | :--- |
+| **API Gateway** | `8080` | Edge routing, CORS, Redis-backed rate limiting, JWT validation, correlation ID injection (`X-Correlation-Id`). | Decouples cross-cutting edge concerns from domain services and provides a single entry point for the frontend. |
+| **Auth Service** | `8081` | User registration, login, BCrypt hashing, JWT access/refresh token lifecycle, RBAC (`ADMIN`, `PROCUREMENT_OFFICER`, `WAREHOUSE_MANAGER`, `SUPPLIER`, `CUSTOMER`). | Isolates sensitive credentials, token signing keys, and session revocation state from business domains. |
+| **Product & Inventory Service** | `8082` | Product catalog, SKUs, warehouse stock levels, optimistic locking (`@Version`), stock reservation/commit/release, Redis caching. | High read-to-write ratio on catalog/stock requires independent scaling and Redis caching without coupling to order/payment load. |
+| **Order Management Service** | `8083` | Order creation, lifecycle state machine, Saga coordination, transactional outbox for order events. | Centralizes order state transitions and compensation logic without bloating inventory or payment domains. |
+| **Payment Simulation Service** | `8084` | Simulated payment execution, strict `Idempotency-Key` enforcement, configurable failure/latency simulation for testing. | Isolates financial/idempotency state and allows realistic failure injection without affecting core catalog or order reads. |
+| **Supplier & Shipment Service** | `8085` | Supplier registry, warehouse dispatch, shipment tracking (`CREATED` -> `DISPATCHED` -> `IN_TRANSIT` -> `DELIVERED`). | Logistics and supplier workflows evolve independently from checkout/payment and have distinct partner-facing RBAC. |
+| **Notification Service** | `8086` | Consumes domain events from Kafka, persists notification audit logs, dispatches simulated email/webhook alerts, manages DLQ. | Purely asynchronous consumer; isolates third-party/IO latency and retry storms from synchronous user paths. |
+
+---
+
+## 4. Communication Patterns
+
+### 4.1 Synchronous REST (Bounded & Resilient)
+Used only when the caller requires an immediate decision:
+- **Client -> API Gateway -> Domain Services**: Standard request/response.
+- **Order Service -> Inventory Service**: Synchronous `POST /internal/inventory/reservations` during order placement so the user receives immediate feedback if stock is unavailable.
+- **Protection**: Timeouts (e.g., 2s connect, 3s read), Resilience4j circuit breaker, and correlation ID propagation.
+
+### 4.2 Asynchronous Event-Driven (Apache Kafka)
+Used for decoupled state propagation and Saga steps:
+- `order.created`, `order.confirmed`, `order.cancelled`
+- `payment.requested`, `payment.completed`, `payment.failed`
+- `shipment.created`, `shipment.updated`
+- `inventory.low-stock`
+
+---
+
+## 5. Consistency, Sagas & Failure Recovery
+
+### 5.1 Order Fulfillment Saga
+1. **Order Placement**: `order-service` creates order in `PENDING` state.
+2. **Stock Reservation (Sync)**: `order-service` calls `inventory-service` to reserve stock (`RESERVED` ledger entry with TTL). Inventory uses JPA `@Version` optimistic locking to prevent overselling under concurrency.
+3. **Payment Request (Async)**: `order-service` transitions order to `PAYMENT_PENDING` and writes a `payment.requested` event to its `outbox_events` table in the same local PostgreSQL transaction.
+4. **Payment Execution**: `payment-service` consumes `payment.requested`, executes simulated charge idempotently, and emits `payment.completed` or `payment.failed`.
+5. **Completion or Compensation**:
+   - **On `payment.completed`**: `order-service` marks order `CONFIRMED`, emits `order.confirmed`. `inventory-service` commits the reservation (deducts on-hand stock); `shipment-service` creates a shipment record.
+   - **On `payment.failed` (or reservation expiry)**: `order-service` marks order `CANCELLED`, emits `order.cancelled`. `inventory-service` executes the compensating action to release reserved stock back to available stock.
+
+### 5.2 Transactional Outbox Pattern
+Every service that publishes critical domain events writes the event payload into a local `outbox_events` table inside the **same ACID database transaction** as the domain entity update. A scheduled poller/relay publishes `PENDING` outbox rows to Kafka and marks them `SENT`. This guarantees **at-least-once delivery** without dual-write inconsistencies.
+
+### 5.3 Idempotent Consumers, Retries & Dead-Letter Queues
+- **Idempotent Consumers**: Consumers record processed `eventId` values in a `processed_events` table (unique constraint) so duplicate Kafka deliveries are safely ignored.
+- **Retries & DLQ**: Spring Kafka `DefaultErrorHandler` retries transient failures with exponential backoff (e.g., 1s, 2s, 4s). After max attempts, the message is routed to `<topic>.dlq` for inspection and replay.
+
+---
+
+## 6. Redis Caching & Invalidation Strategy
+
+| Use Case | Service | Strategy | Invalidation |
+| :--- | :--- | :--- | :--- |
+| Product Catalog & Stock Summary | `inventory-service` | Cache-aside (`TTL = 5m`) | Explicit `@CacheEvict` / key deletion on product update, stock adjustment, reservation, commit, or release. |
+| Rate Limiting | `api-gateway` | Token-bucket via Spring Cloud Gateway `RedisRateLimiter` | Automatic sliding/token window expiry. |
+| Refresh Token Allowlist & Revoked JWTs | `auth-service` | Keyed by `jti` / `userId` with token TTL | Deleted on logout or password change; checked on refresh/revocation. |
+
+---
+
+## 7. Observability & Health-Check Strategy
+- **Actuator Endpoints**: Every service exposes `/actuator/health` (with `liveness` and `readiness` probes), `/actuator/info`, and `/actuator/metrics`.
+- **Correlation IDs**: `api-gateway` generates a UUID `X-Correlation-Id` if absent, forwards it on all HTTP/Kafka headers, and services bind it to SLF4J MDC for structured JSON logging.
+- **OpenAPI / Swagger**: Each backend service exposes OpenAPI 3 specs via `springdoc-openapi`, aggregated at the API Gateway for unified developer inspection.

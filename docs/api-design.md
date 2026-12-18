@@ -1,0 +1,112 @@
+# ScaleFlow – API & Event Contract Design
+
+## 1. Standard REST API Envelope
+
+All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the React frontend and API consumers handle responses and errors predictably.
+
+### Success Response
+```json
+{
+  "success": true,
+  "data": { ... },
+  "error": null,
+  "timestamp": "2026-12-18T13:45:00Z",
+  "correlationId": "c7f1a4d2-89b1-4b11-9e12-112233445566",
+  "path": "/api/v1/orders"
+}
+```
+
+### Error Response
+```json
+{
+  "success": false,
+  "data": null,
+  "error": {
+    "code": "INSUFFICIENT_STOCK",
+    "message": "Requested quantity exceeds available stock for SKU-1001",
+    "details": [
+      { "field": "items[0].quantity", "issue": "Available: 4, Requested: 10" }
+    ]
+  },
+  "timestamp": "2026-12-18T13:45:00Z",
+  "correlationId": "c7f1a4d2-89b1-4b11-9e12-112233445566",
+  "path": "/api/v1/orders"
+}
+```
+
+### Standard HTTP Status Codes
+- `200 OK` / `201 Created` / `204 No Content`
+- `400 Bad Request` – Bean Validation (`@Valid`) or malformed payload
+- `401 Unauthorized` – Missing, expired, or invalid JWT
+- `403 Forbidden` – Authenticated user lacks required role
+- `404 Not Found` – Resource not found
+- `409 Conflict` – Optimistic lock conflict, duplicate SKU/email, or invalid state transition
+- `429 Too Many Requests` – Gateway rate limit exceeded
+- `503 Service Unavailable` – Downstream circuit breaker open
+
+---
+
+## 2. Core REST Endpoints (Routed via API Gateway `/api/v1/...`)
+
+### Auth Service (`/api/v1/auth`)
+- `POST /api/v1/auth/register` – Register customer/supplier user
+- `POST /api/v1/auth/login` – Authenticate and receive JWT access + refresh tokens
+- `POST /api/v1/auth/refresh` – Rotate refresh token and issue new access token
+- `POST /api/v1/auth/logout` – Revoke refresh token / blacklist current access token JTI
+- `GET  /api/v1/auth/me` – Current authenticated user profile
+
+### Product & Inventory Service (`/api/v1/products`, `/api/v1/inventory`)
+- `GET  /api/v1/products` – Paginated product catalog (Redis cached)
+- `POST /api/v1/products` – Create product (`ADMIN`, `WAREHOUSE_MANAGER`)
+- `PUT  /api/v1/products/{id}` – Update product & evict cache
+- `GET  /api/v1/inventory/{productId}` – Stock availability across warehouses
+- `POST /api/v1/inventory/adjust` – Restock / manual adjustment (`WAREHOUSE_MANAGER`)
+- `POST /internal/inventory/reservations` – Internal sync reservation called by `order-service`
+
+### Order Management Service (`/api/v1/orders`)
+- `POST /api/v1/orders` – Create order (triggers inventory reservation + payment saga)
+- `GET  /api/v1/orders` – List orders (scoped by role/customer)
+- `GET  /api/v1/orders/{id}` – Get order details & saga status
+- `POST /api/v1/orders/{id}/cancel` – Cancel eligible order & release inventory
+
+### Payment Simulation Service (`/api/v1/payments`)
+- `POST /api/v1/payments` – Execute simulated payment (requires `Idempotency-Key` header)
+- `GET  /api/v1/payments/order/{orderId}` – Retrieve payment status for an order
+
+### Supplier & Shipment Service (`/api/v1/suppliers`, `/api/v1/shipments`)
+- `GET  /api/v1/suppliers` / `POST /api/v1/suppliers` – Manage suppliers (`PROCUREMENT_OFFICER`, `ADMIN`)
+- `GET  /api/v1/shipments/{orderId}` – Track shipment status & timeline
+- `PATCH /api/v1/shipments/{id}/status` – Update shipment milestone (`SUPPLIER`, `WAREHOUSE_MANAGER`)
+
+### Notification Service (`/api/v1/notifications`)
+- `GET  /api/v1/notifications` – View user/system notification audit log
+
+---
+
+## 3. Kafka Event Contracts
+
+All Kafka events share a standard envelope:
+```json
+{
+  "eventId": "uuid",
+  "eventType": "order.confirmed",
+  "occurredAt": "2026-12-18T13:45:00Z",
+  "correlationId": "uuid",
+  "payload": { ... }
+}
+```
+
+| Topic | Producer | Consumers | DLQ Topic |
+| :--- | :--- | :--- | :--- |
+| `payment.requested` | `order-service` | `payment-service` | `payment.requested.dlq` |
+| `payment.completed` | `payment-service` | `order-service`, `notification-service` | `payment.completed.dlq` |
+| `payment.failed` | `payment-service` | `order-service`, `notification-service` | `payment.failed.dlq` |
+| `order.confirmed` | `order-service` | `inventory-service`, `shipment-service`, `notification-service` | `order.confirmed.dlq` |
+| `order.cancelled` | `order-service` | `inventory-service`, `notification-service` | `order.cancelled.dlq` |
+| `shipment.updated` | `shipment-service` | `order-service`, `notification-service` | `shipment.updated.dlq` |
+| `inventory.low-stock` | `inventory-service` | `notification-service` | `inventory.low-stock.dlq` |
+
+---
+
+## 4. OpenAPI / Swagger
+Each microservice integrates `springdoc-openapi-starter-webmvc-ui` (or `webflux-ui` on Gateway) to expose `/v3/api-docs` and `/swagger-ui.html`.
