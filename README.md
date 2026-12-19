@@ -11,7 +11,8 @@ ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform bu
 - [System Architecture](docs/architecture.md) — Service boundaries, Caffeine caching, `EventPublisher` abstraction, Saga & Outbox, future Kafka/Redis
 - [Database Design](docs/database-design.md) — PostgreSQL 14 database-per-service ownership, Flyway migrations, transaction boundaries
 - [API & Event Design](docs/api-design.md) — Standard `ApiResponse<T>` envelope, REST endpoints, event contracts, OpenAPI
-- [Security Design](docs/security-design.md) — JWT + Caffeine/Redis revocation, RBAC roles, gateway propagation, secret management
+- [Security Design](docs/security-design.md) — JWT + Redis revocation, RBAC roles, gateway propagation, secret management
+- [Stage 8 Audit](docs/stage-8-audit.md) · [Security Review](docs/security-review.md) · [Observability](docs/observability.md) · [Resilience](docs/resilience-design.md) · [Performance Baseline](docs/performance-report.md) · [Integration Testing](docs/integration-testing.md)
 - [Engineering Standards](docs/engineering-standards.md) — Validation, exception handling, structured JSON logging, testing standards
 - [Implementation Roadmap](docs/implementation-roadmap.md) — Staged Docker-free delivery plan
 

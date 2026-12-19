@@ -41,8 +41,13 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 - **Redis (Lettuce)**: product cache-aside + invalidation + TTL in `inventory-service` (never used to authorize stock reservations), atomic Lua distributed rate limiting (`429` + `Retry-After`) in `api-gateway`, and fail-closed distributed JWT JTI revocation (`scaleflow:jwt:revoked:<jti>`) across `auth-service` and `api-gateway`
 - Verified real PostgreSQL 14.23, Kafka 4.1.2, and Memurai 4.1.2 integration tests + 5 E2E notification flows
 
-## Stage 8: React + TypeScript Dashboard
+## Stage 8: Enterprise Backend Hardening & Production Readiness (Completed)
+- Security hardening: `SortValidator` allowlists on all 6 paginated controllers, refresh-token reuse containment (`noRollbackFor = InvalidTokenException`), JWT `iss`/`aud`/`typ` & non-blank `roles` checks, CRLF-safe `CorrelationIdFilter` + `X-Request-Id`, `SecurityHeadersFilter`, `GatewayActuatorSecurityFilter` (`WebFilter` locking `/actuator/metrics` and `/actuator/gateway` to `ADMIN`), `NoResourceFoundException` -> `404`
+- Observability & resilience: `OutboxMetrics` Micrometer gauges (`pending`/`processing`/`failed`/`published`), consistent structured `correlationId|requestId` logging, `server.shutdown: graceful` (`20s`) across all 8 services, `IdempotentRetryExecutor` strictly on idempotent HTTP reads/releases
+- Live 8-process E2E verification + real local performance baseline (`docs/stage-8-audit.md`, `docs/security-review.md`, `docs/observability.md`, `docs/resilience-design.md`, `docs/performance-report.md`, `docs/integration-testing.md`)
+
+## Stage 9: React + TypeScript Dashboard
 - Vite + React + TypeScript + Tailwind CSS SPA in `frontend/`
 
-## Stage 9: Automated Testing & Performance Validation
-- Full end-to-end test suite and load/performance validation
+## Stage 10: Final End-to-End & Load Validation
+- Multi-user concurrent load validation and final release polish
