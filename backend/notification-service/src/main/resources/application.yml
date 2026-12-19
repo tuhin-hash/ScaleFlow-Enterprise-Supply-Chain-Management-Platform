@@ -67,3 +67,7 @@ springdoc:
     path: /swagger-ui.html
   api-docs:
     path: /v3/api-docs
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSX} %-5level [%X{correlationId:-none}|%X{requestId:-none}] ${spring.application.name} %logger{36} - %msg%n"

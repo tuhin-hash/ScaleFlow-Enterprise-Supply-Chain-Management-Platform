@@ -40,11 +40,14 @@ public class RestClientSupplierClient implements SupplierClient {
     @Override
     public PurchaseOrderSummary getPurchaseOrder(UUID purchaseOrderId, String bearerToken) {
         try {
-            ApiResponse<PurchaseOrderSummary> body = restClient.get()
-                    .uri("/api/v1/purchase-orders/{id}", purchaseOrderId)
-                    .headers(h -> applyHeaders(h, bearerToken))
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+            ApiResponse<PurchaseOrderSummary> body = com.scaleflow.common.resilience.IdempotentRetryExecutor.execute(
+                    "supplier.getPurchaseOrder", 2, 150L,
+                    () -> restClient.get()
+                            .uri("/api/v1/purchase-orders/{id}", purchaseOrderId)
+                            .headers(h -> applyHeaders(h, bearerToken))
+                            .retrieve()
+                            .body(new ParameterizedTypeReference<>() {})
+            );
             if (body == null || !body.success() || body.data() == null) {
                 throw new DownstreamServiceException("Invalid response from Supplier Service", HttpStatus.BAD_GATEWAY);
             }

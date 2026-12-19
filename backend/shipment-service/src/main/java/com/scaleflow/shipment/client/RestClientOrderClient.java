@@ -37,11 +37,14 @@ public class RestClientOrderClient implements OrderClient {
     @Override
     public OrderSummary getOrder(UUID orderId, String bearerToken) {
         try {
-            ApiResponse<OrderSummary> body = restClient.get()
-                    .uri("/api/v1/orders/{id}", orderId)
-                    .headers(h -> applyHeaders(h, bearerToken))
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+            ApiResponse<OrderSummary> body = com.scaleflow.common.resilience.IdempotentRetryExecutor.execute(
+                    "order.getOrder", 2, 150L,
+                    () -> restClient.get()
+                            .uri("/api/v1/orders/{id}", orderId)
+                            .headers(h -> applyHeaders(h, bearerToken))
+                            .retrieve()
+                            .body(new ParameterizedTypeReference<>() {})
+            );
             if (body == null || !body.success() || body.data() == null) {
                 throw new DownstreamServiceException("Invalid response from Order Service", HttpStatus.BAD_GATEWAY);
             }

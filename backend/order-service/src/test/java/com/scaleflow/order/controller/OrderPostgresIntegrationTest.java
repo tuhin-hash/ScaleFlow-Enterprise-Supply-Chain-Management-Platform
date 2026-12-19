@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @Tag("postgres")
 @EnabledIfEnvironmentVariable(named = "POSTGRES_PASSWORD", matches = ".+")
-@SpringBootTest
+@SpringBootTest(properties = {"scaleflow.outbox.dispatcher-enabled=false"})
 class OrderPostgresIntegrationTest {
 
     @Autowired

@@ -1,7 +1,10 @@
 server:
   port: ${API_GATEWAY_PORT:8080}
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
   application:
     name: api-gateway
   data:
@@ -87,3 +90,7 @@ management:
       show-details: when_authorized
       probes:
         enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSX} %-5level [%X{correlationId:-none}|%X{requestId:-none}] ${spring.application.name} %logger{36} - %msg%n"

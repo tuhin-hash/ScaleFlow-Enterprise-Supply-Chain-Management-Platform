@@ -46,11 +46,14 @@ public class RestClientInventoryClient implements InventoryClient {
     @Override
     public ProductSnapshot getProduct(UUID productId, String bearerToken) {
         try {
-            ApiResponse<ProductSnapshot> body = restClient.get()
-                    .uri("/api/v1/products/{id}", productId)
-                    .headers(h -> applyHeaders(h, bearerToken))
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+            ApiResponse<ProductSnapshot> body = com.scaleflow.common.resilience.IdempotentRetryExecutor.execute(
+                    "inventory.getProduct", 2, 150L,
+                    () -> restClient.get()
+                            .uri("/api/v1/products/{id}", productId)
+                            .headers(h -> applyHeaders(h, bearerToken))
+                            .retrieve()
+                            .body(new ParameterizedTypeReference<>() {})
+            );
 
             if (body == null || !body.success() || body.data() == null) {
                 throw new InventoryUnavailableException("Invalid response from Inventory Service when fetching product " + productId);
@@ -100,11 +103,14 @@ public class RestClientInventoryClient implements InventoryClient {
     @Override
     public void releaseReservation(UUID reservationId, String bearerToken) {
         try {
-            restClient.post()
-                    .uri("/api/v1/inventory/reservations/{id}/release", reservationId)
-                    .headers(h -> applyHeaders(h, bearerToken))
-                    .retrieve()
-                    .toBodilessEntity();
+            com.scaleflow.common.resilience.IdempotentRetryExecutor.execute(
+                    "inventory.releaseReservation", 2, 150L,
+                    () -> restClient.post()
+                            .uri("/api/v1/inventory/reservations/{id}/release", reservationId)
+                            .headers(h -> applyHeaders(h, bearerToken))
+                            .retrieve()
+                            .toBodilessEntity()
+            );
         } catch (HttpClientErrorException ex) {
             throw new InventoryReservationException(
                     "Failed to release reservation " + reservationId + " (" + ex.getStatusCode().value() + ")",

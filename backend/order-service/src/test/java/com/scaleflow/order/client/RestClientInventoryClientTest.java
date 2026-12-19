@@ -77,11 +77,13 @@ class RestClientInventoryClientTest {
     @Test
     void releaseReservation_503MapsToInventoryUnavailableException() {
         UUID resId = UUID.randomUUID();
-        mockServer.expect(requestTo("http://localhost:8082/api/v1/inventory/reservations/" + resId + "/release"))
+        mockServer.expect(org.springframework.test.web.client.ExpectedCount.twice(),
+                        requestTo("http://localhost:8082/api/v1/inventory/reservations/" + resId + "/release"))
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withServiceUnavailable());
 
         assertThatThrownBy(() -> client.releaseReservation(resId, "my-jwt"))
                 .isInstanceOf(InventoryUnavailableException.class);
+        mockServer.verify();
     }
 }

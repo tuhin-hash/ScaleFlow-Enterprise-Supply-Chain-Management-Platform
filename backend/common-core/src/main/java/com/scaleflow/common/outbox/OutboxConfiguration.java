@@ -2,12 +2,14 @@ package com.scaleflow.common.outbox;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import io.micrometer.core.instrument.MeterRegistry;
 
 import java.util.UUID;
 
@@ -32,6 +34,13 @@ public class OutboxConfiguration {
     @ConditionalOnMissingBean
     public OutboxTxHelper outboxTxHelper(OutboxEventRepository outboxEventRepository) {
         return new OutboxTxHelper(outboxEventRepository);
+    }
+
+    @Bean
+    @ConditionalOnClass(MeterRegistry.class)
+    @ConditionalOnMissingBean
+    public OutboxMetrics outboxMetrics(OutboxEventRepository outboxEventRepository) {
+        return new OutboxMetrics(outboxEventRepository);
     }
 
     @Bean
