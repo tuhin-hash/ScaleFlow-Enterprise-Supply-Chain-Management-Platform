@@ -33,4 +33,14 @@ class ApiGatewayApplicationTest {
                 .jsonPath("$.success").isEqualTo(false)
                 .jsonPath("$.error.code").isEqualTo("UNAUTHORIZED");
     }
+
+    @Test
+    void unauthenticatedActuatorMetricsReturns401() {
+        webTestClient.get()
+                .uri("/actuator/metrics")
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody()
+                .jsonPath("$.error.code").isEqualTo("UNAUTHORIZED");
+    }
 }
