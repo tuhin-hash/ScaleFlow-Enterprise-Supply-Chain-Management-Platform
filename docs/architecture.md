@@ -22,8 +22,9 @@ flowchart LR
     GW --> INV["Inventory Service (8082)"]
     GW --> ORD["Order Service (8083)"]
     GW --> PAY["Payment Service (8084)"]
-    GW --> SHIP["Shipment Service (8085)"]
-    GW --> NOTIF["Notification Service (8086)"]
+    GW --> SUP["Supplier Service (8085)"]
+    GW --> SHIP["Shipment Service (8086)"]
+    GW --> NOTIF["Notification Service (8087)"]
 
     ORD -->|"Sync REST: Reserve / Release Stock"| INV
 
@@ -53,8 +54,9 @@ flowchart LR
 | **Product & Inventory Service** | `8082` | Product catalog, SKUs, warehouse stock levels, optimistic locking (`@Version`), stock reservation/commit/release, Redis caching. | High read-to-write ratio on catalog/stock requires independent scaling and Redis caching without coupling to order/payment load. |
 | **Order Management Service** | `8083` | Order creation, lifecycle state machine, Saga coordination, transactional outbox for order events. | Centralizes order state transitions and compensation logic without bloating inventory or payment domains. |
 | **Payment Simulation Service** | `8084` | Simulated payment execution, strict `Idempotency-Key` enforcement, configurable failure/latency simulation for testing. | Isolates financial/idempotency state and allows realistic failure injection without affecting core catalog or order reads. |
-| **Supplier & Shipment Service** | `8085` | Supplier registry, warehouse dispatch, shipment tracking (`CREATED` -> `DISPATCHED` -> `IN_TRANSIT` -> `DELIVERED`). | Logistics and supplier workflows evolve independently from checkout/payment and have distinct partner-facing RBAC. |
-| **Notification Service** | `8086` | Consumes domain events from Kafka, persists notification audit logs, dispatches simulated email/webhook alerts, manages DLQ. | Purely asynchronous consumer; isolates third-party/IO latency and retry storms from synchronous user paths. |
+| **Supplier Service** | `8085` | Supplier registry, supplier product catalogue, purchase order lifecycle (`DRAFT`..`RECEIVED`/`CANCELLED`). | Isolates procurement and supplier catalogue state from customer fulfillment. |
+| **Shipment Service** | `8086` | Customer order shipments, supplier inbound shipments, tracking timeline, idempotent inbound delivery receipt (`inventory-service` + `supplier-service`). | Logistics and tracking evolve independently from checkout/payment. |
+| **Notification Service** | `8087` | In-app notifications, `SimulatedEmailProvider` (no real email), safe `{{variable}}` templates, idempotent `NotificationEventConsumer` (`DomainNotificationEventHandler`), bounded retry. | Isolates delivery retries and template rendering; ready for future Kafka consumer adapter. |
 
 ---
 
@@ -68,8 +70,8 @@ Used only when the caller requires an immediate decision:
 
 ## 4.2 Asynchronous Event-Driven Architecture (`EventPublisher` -> Future Kafka)
 - **Decoupled Event Abstraction**: Business services depend on a shared `EventPublisher` interface (`common-core`) rather than coupling directly to Kafka client APIs.
-- **Stage 1–4 Local Adapter**: In early local development, `InMemoryEventPublisher` dispatches `DomainEvent` envelopes to Spring application listeners / structured logs. **Note**: This in-memory adapter is for local development/testing only and does **not** provide Kafka's durability, partitioning, or consumer-group semantics.
-- **Stage 5+ Apache Kafka Adapter**: A `KafkaEventPublisher` implementation will publish outbox events to real Apache Kafka topics (`order.created`, `order.confirmed`, `order.cancelled`, `payment.requested`, `payment.completed`, `payment.failed`, `shipment.updated`, `inventory.low-stock`) with DLQ verification.
+- **Stage 1–6 Local Adapter**: In local development, `InMemoryEventPublisher` dispatches `DomainEvent` envelopes to in-process Spring listeners / structured logs, and `notification-service` exposes `NotificationEventConsumer` (`DomainNotificationEventHandler`) over REST (`/api/v1/notifications/internal/events`) with `processed_notification_events` deduplication. **Note**: This in-memory adapter is for local development/testing only and does **not** provide Kafka's durability, partitioning, or consumer-group semantics; existing Stage 1–5 producers do not yet attach `recipientId`/`recipientEmail` to their `DomainEvent` payloads.
+- **Stage 7+ Apache Kafka Adapter**: A `KafkaEventPublisher` implementation and Kafka listener adapter for `NotificationEventConsumer` will publish/consume outbox events over real Apache Kafka topics (`order.confirmed`, `order.cancelled`, `payment.completed`, `payment.failed`, `purchase-order.acknowledged`, `shipment.picked_up`, `shipment.in_transit`, `shipment.delivered`, `shipment.inbound-delivered`, `inventory.low-stock`) with DLQ verification.
 
 ---
 

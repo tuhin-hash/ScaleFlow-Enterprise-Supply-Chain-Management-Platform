@@ -44,6 +44,10 @@ spring:
           uri: http://localhost:${SHIPMENT_SERVICE_PORT:8086}
           predicates:
             - Path=/api/v1/shipments/**
+        - id: notification-service
+          uri: http://localhost:${NOTIFICATION_SERVICE_PORT:8087}
+          predicates:
+            - Path=/api/v1/notifications/**
 
 scaleflow:
   jwt:

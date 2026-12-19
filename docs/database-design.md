@@ -59,8 +59,9 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
   - `shipment_receipt_records`: `id (UUID PK)`, `shipment_id (FK -> shipments)`, `purchase_order_id`, `warehouse_id`, `idempotency_key`, `status (PENDING_INVENTORY | COMPLETED | FAILED)`, `failure_reason`, `items_summary`, `UNIQUE(shipment_id, idempotency_key)`
 
 ### 3.6 `scaleflow_notifications` (`notification-service`)
-- `notifications`: `id (UUID PK)`, `recipient`, `channel (EMAIL | WEBHOOK | IN_APP)`, `event_type`, `subject`, `body`, `status (PENDING | SENT | FAILED)`, `attempts (INT)`, `created_at`, `sent_at`
-- `processed_events`: `event_id (UUID PK)`, `event_type`, `processed_at`
+- `notification_templates`: `id (UUID PK)`, `template_code (UNIQUE)`, `name`, `channel (IN_APP | EMAIL)`, `subject_template`, `body_template`, `active`, `created_at`, `updated_at`
+- `notifications`: `id (UUID PK)`, `recipient_id (UUID)`, `recipient_email`, `notification_type`, `channel (IN_APP | EMAIL)`, `template_id (FK -> notification_templates)`, `title`, `message`, `status (PENDING | PROCESSING | SENT | FAILED | READ)`, `reference_type`, `reference_id`, `idempotency_key`, `retry_count (INT)`, `max_retries (INT)`, `last_error`, `created_at`, `updated_at`, `sent_at`, `read_at`, `UNIQUE(recipient_id, channel, idempotency_key)`
+- `processed_notification_events`: `event_id (UUID PK)`, `event_type`, `processed_at`
 
 ---
 

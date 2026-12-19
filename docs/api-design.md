@@ -93,7 +93,13 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 - `GET  /api/v1/shipments/{id}` / `/tracking/{trackingNumber}` / `/order/{orderId}` / `/purchase-order/{purchaseOrderId}` – Retrieve & track shipments
 
 ### Notification Service (`/api/v1/notifications`)
-- `GET  /api/v1/notifications` – View user/system notification audit log
+- `GET  /api/v1/notifications` – List authenticated recipient's notifications (filterable by `unreadOnly`, `status`; paginated & sorted)
+- `GET  /api/v1/notifications/unread-count` – Retrieve unread notification count for authenticated recipient
+- `POST /api/v1/notifications/{id}/read` & `POST /api/v1/notifications/read-all` – Mark one (owner-checked) or all `SENT` notifications as `READ`
+- `POST /api/v1/notifications/internal/dispatch` – Idempotent internal notification creation/dispatch (`Idempotency-Key` header; `ADMIN`, `PROCUREMENT_MANAGER`, `WAREHOUSE_MANAGER`)
+- `POST /api/v1/notifications/internal/events` – Process supported domain events (`NotificationEventConsumer`; `ADMIN`, `PROCUREMENT_MANAGER`, `WAREHOUSE_MANAGER`)
+- `POST /api/v1/notifications/internal/{id}/retry` – Retry a `FAILED` notification within `maxRetries` (`ADMIN`, `SUPPORT`)
+- `POST / PUT / GET /api/v1/notifications/templates/**` & `activate` / `deactivate` / `preview` – Template management & safe `{{variable}}` preview (`ADMIN`, `SUPPORT`)
 
 ---
 

@@ -19,8 +19,8 @@ Role-based access control is enforced at the API Gateway (coarse-grained route p
 | `PROCUREMENT_MANAGER` / `PROCUREMENT_OFFICER` | Manage suppliers, supplier catalogues, purchase orders, and initiate inbound shipments |
 | `WAREHOUSE_MANAGER` | Manage products/warehouses, adjust inventory, process inbound delivery receipts, and advance shipments |
 | `SUPPLIER` | Acknowledge purchase orders |
-| `SUPPORT` | Read-only access to shipment tracking information |
-| `CUSTOMER` | Browse catalog, place/cancel own orders, manage own payments, and view own customer shipments |
+| `SUPPORT` | Read-only access to shipment tracking, notification template administration, and notification retry operations |
+| `CUSTOMER` | Browse catalog, place/cancel own orders, manage own payments, view own customer shipments, and read/mark own in-app notifications |
 
 ---
 
@@ -41,6 +41,7 @@ Role-based access control is enforced at the API Gateway (coarse-grained route p
 - **Rate Limiting**: Redis-backed token-bucket rate limiting at `api-gateway` (stricter limits on `/api/v1/auth/login` and `/api/v1/auth/register`).
 - **SQL Injection Prevention**: Parameterized JPA/Hibernate queries only; no string-concatenated native SQL.
 - **Payment Simulation Safety**: `payment-service` accepts only safe method labels (`SIMULATED_CARD`, `SIMULATED_UPI`, `SIMULATED_BANK_TRANSFER`) and never stores or logs card numbers, CVVs, or banking credentials. Ownership is enforced from the verified JWT `sub` claim.
+- **Notification & Template Safety**: `notification-service` derives recipient identity strictly from the verified JWT `sub` claim (preventing IDOR on personal notifications and read-marking), restricts `/internal/**` endpoints to `ADMIN`/`PROCUREMENT_MANAGER`/`WAREHOUSE_MANAGER`/`SUPPORT`, restricts `/templates/**` to `ADMIN`/`SUPPORT`, uses literal `{{variable}}` substitution without code/SpEL evaluation, and never logs simulated email body content.
 
 ---
 

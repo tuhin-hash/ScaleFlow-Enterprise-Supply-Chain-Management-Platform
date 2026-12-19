@@ -30,13 +30,14 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 ## Stage 5: Supplier & Shipment Management Services (Completed)
 - `supplier-service` (`8085`): supplier registry, supplier product catalogue, purchase order lifecycle (`DRAFT`..`RECEIVED`/`CANCELLED`), Flyway (`scaleflow_suppliers`)
 - `shipment-service` (`8086`): customer & inbound shipments, tracking history, idempotent inbound delivery receipt integrating `inventory-service` + `supplier-service`, Flyway (`scaleflow_shipments`)
-- Future: Native Apache Kafka `KafkaEventPublisher` + `notification-service` (`8087`)
+## Stage 6: Notification Service (Completed)
+- `notification-service` (`8087`): Flyway (`scaleflow_notifications`), in-app notifications, `SimulatedEmailProvider` (no real emails), safe `{{variable}}` templates, idempotent `NotificationEventConsumer` (`DomainNotificationEventHandler`), bounded retry, JWT/RBAC & ownership enforcement, Gateway `/api/v1/notifications/**` route, unit/controller/PostgreSQL 14 tests
 
-## Stage 6: Distributed Redis Caching & Rate Limiting
-- Integrate Redis-compatible cache & distributed JWT revocation / Gateway rate limiting
+## Stage 7: Distributed Redis Caching & Kafka Integration
+- Integrate Redis-compatible cache, distributed JWT revocation / Gateway rate limiting, and native Apache Kafka `KafkaEventPublisher` + Kafka notification consumer
 
-## Stage 7: React + TypeScript Dashboard
+## Stage 8: React + TypeScript Dashboard
 - Vite + React + TypeScript + Tailwind CSS SPA in `frontend/`
 
-## Stage 8: Automated Testing & Performance Validation
+## Stage 9: Automated Testing & Performance Validation
 - Full end-to-end test suite and load/performance validation
