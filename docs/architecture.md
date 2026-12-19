@@ -70,8 +70,13 @@ Used only when the caller requires an immediate decision:
 
 ## 4.2 Asynchronous Event-Driven Architecture (`EventPublisher` -> Future Kafka)
 - **Decoupled Event Abstraction**: Business services depend on a shared `EventPublisher` interface (`common-core`) rather than coupling directly to Kafka client APIs.
-- **Stage 1–6 Local Adapter**: In local development, `InMemoryEventPublisher` dispatches `DomainEvent` envelopes to in-process Spring listeners / structured logs, and `notification-service` exposes `NotificationEventConsumer` (`DomainNotificationEventHandler`) over REST (`/api/v1/notifications/internal/events`) with `processed_notification_events` deduplication. **Note**: This in-memory adapter is for local development/testing only and does **not** provide Kafka's durability, partitioning, or consumer-group semantics; existing Stage 1–5 producers do not yet attach `recipientId`/`recipientEmail` to their `DomainEvent` payloads.
-- **Stage 7+ Apache Kafka Adapter**: A `KafkaEventPublisher` implementation and Kafka listener adapter for `NotificationEventConsumer` will publish/consume outbox events over real Apache Kafka topics (`order.confirmed`, `order.cancelled`, `payment.completed`, `payment.failed`, `purchase-order.acknowledged`, `shipment.picked_up`, `shipment.in_transit`, `shipment.delivered`, `shipment.inbound-delivered`, `inventory.low-stock`) with DLQ verification.
+- **Stage 7+ Apache Kafka & Transactional Outbox (Implemented)**:
+  - Domain services (`inventory`, `order`, `payment`, `supplier`, `shipment`) persist versioned `DomainEvent` envelopes (`eventId`, `eventType`, `eventVersion`, `aggregateId`, `aggregateType`, `correlationId`, `causationId`, `occurredAt`, `producer`, `payload`) atomically into their local `outbox_events` table via `OutboxService.enqueue(...)` (`Propagation.MANDATORY`).
+  - `OutboxDispatcher` polls committed rows, claims each atomically (`UPDATE ... WHERE id=? AND status=...`), publishes to **Apache Kafka 4.1.2 (KRaft)** outside the DB transaction with bounded exponential backoff, recovers stuck `PROCESSING` rows, and sanitizes errors (**at-least-once delivery**, NOT exactly-once).
+  - Primary topics (`partitions=3`, `replication-factor=1` for single-node dev), each with `.retry` and `.dlt` counterparts: `inventory.events`, `order.events`, `payment.events`, `supplier.events`, `shipment.events`, `notification.events`.
+  - `notification-service` consumes all 6 topics via `NotificationKafkaListener` (group `notification-service`, `AckMode.RECORD`, `DefaultErrorHandler` + `DeadLetterPublishingRecoverer` -> `*.dlt`, `processed_notification_events` deduplication).
+  - `InMemoryEventPublisher` remains available strictly for isolated unit tests.
+  - **Local vs Production Distinction**: Local dev uses single-node KRaft Kafka (`replication-factor=1`, `delete.topic.enable=false` on Windows) and Memurai Developer 4.1.2 (non-production license). Production requires multi-broker Kafka (`replication-factor >= 3`, `min.insync.replicas >= 2`) and clustered Redis with TLS/AUTH.
 
 ---
 
@@ -95,10 +100,11 @@ Every service that publishes critical domain events writes the event payload int
 
 ---
 
-## 6. Caching Strategy (Caffeine -> Future Redis)
+## 6. Caching Strategy (Redis / Memurai + Caffeine Test Fallback)
 
-- **Stage 1–5 Local In-Memory Caching (Caffeine)**: Each service uses Spring Cache backed by **Caffeine** (`TTL` + bounded max size) for fast, zero-dependency local development (e.g., JWT revocation cache in `auth-service`, product/stock read-through in `inventory-service`).
-- **Stage 6+ Distributed Caching (Redis)**: When scaling across multiple service instances or adding distributed Gateway rate limiting, Spring Cache and token-revocation stores swap cleanly to **Redis** via configuration without changing business logic.
+- **Distributed Redis Cache (Stage 7)**: `inventory-service` uses Spring Data Redis (`Lettuce`) with typed `Jackson2JsonRedisSerializer` (no polymorphic default typing), key prefix `scaleflow:inventory:`, `products` TTL `600s` (invalidated on create/update/deactivate), and read-only `inventorySummary` display TTL `60s`. **Stock reservations never read from Redis cache**; `InventoryReservationTxHelper` always queries PostgreSQL with `@Version` optimistic locking.
+- **Local Caffeine Fallback**: Retained solely when `scaleflow.redis.enabled=false` (isolated H2 unit tests).
+- **Distributed Auth & Edge State**: `auth-service` and `api-gateway` share Redis (`scaleflow:jwt:revoked:<jti>`) for fail-closed JTI revocation, and `api-gateway` runs atomic Lua fixed-window rate limiting (`scaleflow:rl:<bucket>:<client>`).
 
 | Use Case | Service | Stage 1–5 (Caffeine) | Stage 6+ (Redis) | Invalidation |
 | :--- | :--- | :--- | :--- | :--- |

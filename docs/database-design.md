@@ -65,7 +65,11 @@ ScaleFlow uses the local **PostgreSQL 14** instance (`localhost:5434`) with stri
 
 ---
 
-## 4. Transaction Boundaries & Concurrency Control
-1. **Local ACID Transactions**: `@Transactional` boundaries wrap only single-service database operations (including writing to `outbox_events`). External HTTP or Kafka calls are **never** executed inside a long-held DB transaction if avoidable; outbox relay runs asynchronously.
-2. **Optimistic Locking**: `inventory_items.version` and `orders.version` prevent lost updates during concurrent stock reservations or status transitions. Conflicts return `409 Conflict` or trigger bounded retry.
-3. **Idempotency Constraint**: `payments.idempotency_key` has a `UNIQUE` index so concurrent duplicate payment requests cannot double-charge.
+## 4. Transaction Boundaries, Outbox & Concurrency Control
+1. **Per-Service Transactional Outbox (`outbox_events`)**: Added via Flyway in `inventory-service` (`V2`), `order-service` (`V3`), `payment-service` (`V2`), `supplier-service` (`V2`), and `shipment-service` (`V2`). No shared central outbox database exists.
+   - Columns: `id (UUID PK)`, `event_id (UUID UNIQUE)`, `topic`, `event_type`, `event_version`, `aggregate_id`, `aggregate_type`, `producer`, `correlation_id`, `causation_id`, `payload (TEXT)`, `status (PENDING | PROCESSING | PUBLISHED | FAILED)`, `retry_count`, `max_retries`, `next_attempt_at`, `locked_at`, `locked_by`, `created_at`, `published_at`, `last_error`.
+   - Indexes: `idx_outbox_dispatch (status, next_attempt_at, created_at)` and `idx_outbox_locked_at (status, locked_at)`.
+   - `OutboxService.enqueue(...)` uses `Propagation.MANDATORY`, guaranteeing the business row update and outbox row commit or roll back atomically in the same PostgreSQL ACID transaction. `OutboxDispatcher` claims records via an atomic conditional `UPDATE` and publishes to Kafka **outside** any DB transaction (**at-least-once delivery**).
+   - `auth-service` keeps `auth_audit_logs` in PostgreSQL rather than using the business-event outbox so audit logs remain decoupled from domain event topics.
+2. **Optimistic Locking**: `inventory_items.version` and `orders.version` prevent lost updates during concurrent stock reservations or status transitions. Cached inventory values are **never** used to authorize reservations.
+3. **Idempotency Constraint**: `payments.idempotency_key` (`UNIQUE`), `notifications (recipient_id, channel, idempotency_key)` (`UNIQUE`), and `processed_notification_events.event_id` (`PK`) prevent duplicate charges or duplicate notifications on at-least-once redelivery.

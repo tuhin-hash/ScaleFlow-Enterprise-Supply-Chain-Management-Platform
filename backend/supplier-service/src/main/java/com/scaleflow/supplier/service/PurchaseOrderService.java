@@ -1,7 +1,8 @@
 package com.scaleflow.supplier.service;
 
 import com.scaleflow.common.events.DomainEvent;
-import com.scaleflow.common.events.EventPublisher;
+import com.scaleflow.common.events.ScaleFlowTopics;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.common.exception.ResourceNotFoundException;
 import com.scaleflow.supplier.domain.*;
 import com.scaleflow.supplier.dto.SupplierDtos.*;
@@ -33,20 +34,20 @@ public class PurchaseOrderService {
     private final PurchaseOrderStatusHistoryRepository historyRepository;
     private final SupplierRepository supplierRepository;
     private final SupplierProductRepository supplierProductRepository;
-    private final EventPublisher eventPublisher;
+    private final OutboxService outboxService;
 
     public PurchaseOrderService(
             PurchaseOrderRepository poRepository,
             PurchaseOrderStatusHistoryRepository historyRepository,
             SupplierRepository supplierRepository,
             SupplierProductRepository supplierProductRepository,
-            EventPublisher eventPublisher
+            OutboxService outboxService
     ) {
         this.poRepository = poRepository;
         this.historyRepository = historyRepository;
         this.supplierRepository = supplierRepository;
         this.supplierProductRepository = supplierProductRepository;
-        this.eventPublisher = eventPublisher;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -177,12 +178,22 @@ public class PurchaseOrderService {
         poRepository.saveAndFlush(po);
         historyRepository.save(new PurchaseOrderStatusHistory(po.getId(), prev, next, reason));
 
-        eventPublisher.publish(
-                "purchase-order.status-changed",
-                DomainEvent.of("purchase-order." + next.name().toLowerCase(), MDC.get("correlationId"), Map.of(
-                        "purchaseOrderId", po.getId().toString(),
-                        "status", next.name()
-                ))
+        outboxService.enqueue(
+                ScaleFlowTopics.SUPPLIER_EVENTS,
+                DomainEvent.of(
+                        "purchase-order." + next.name().toLowerCase(),
+                        "PURCHASE_ORDER",
+                        po.getId().toString(),
+                        MDC.get("correlationId"),
+                        null,
+                        "supplier-service",
+                        Map.of(
+                                "purchaseOrderId", po.getId().toString(),
+                                "poNumber", po.getPurchaseOrderNumber(),
+                                "supplierId", po.getSupplierId().toString(),
+                                "status", next.name()
+                        )
+                )
         );
         return toResponse(po);
     }

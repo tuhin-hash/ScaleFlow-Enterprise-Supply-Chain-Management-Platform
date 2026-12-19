@@ -33,8 +33,13 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 ## Stage 6: Notification Service (Completed)
 - `notification-service` (`8087`): Flyway (`scaleflow_notifications`), in-app notifications, `SimulatedEmailProvider` (no real emails), safe `{{variable}}` templates, idempotent `NotificationEventConsumer` (`DomainNotificationEventHandler`), bounded retry, JWT/RBAC & ownership enforcement, Gateway `/api/v1/notifications/**` route, unit/controller/PostgreSQL 14 tests
 
-## Stage 7: Distributed Redis Caching & Kafka Integration
-- Integrate Redis-compatible cache, distributed JWT revocation / Gateway rate limiting, and native Apache Kafka `KafkaEventPublisher` + Kafka notification consumer
+## Stage 7: Kafka Event Streaming & Redis Distributed Services (Completed)
+- Local native Windows infrastructure on `D:\`: **Apache Kafka 4.1.2** (KRaft single-node, `localhost:9092`, `delete.topic.enable=false`) and **Memurai Developer 4.1.2** (Redis 7.2.5 compatible, `localhost:6379`)
+- Versioned `DomainEvent` envelope (`eventId`, `eventType`, `eventVersion`, `aggregateId`, `aggregateType`, `correlationId`, `causationId`, `occurredAt`, `producer`, `payload`) + `ScaleFlowTopics` (`inventory.events`, `order.events`, `payment.events`, `supplier.events`, `shipment.events`, `notification.events`, plus `.retry` and `.dlt`)
+- Per-service **Transactional Outbox** (`outbox_events`) with `Propagation.MANDATORY`, atomic claim, stuck-`PROCESSING` recovery, bounded exponential backoff, error sanitization, and **at-least-once** delivery across `inventory`, `order`, `payment`, `supplier`, and `shipment` services
+- `notification-service`: real `NotificationKafkaListener` (`AckMode.RECORD`, `DefaultErrorHandler`, `DeadLetterPublishingRecoverer` -> `*.dlt`, `processed_notification_events` deduplication)
+- **Redis (Lettuce)**: product cache-aside + invalidation + TTL in `inventory-service` (never used to authorize stock reservations), atomic Lua distributed rate limiting (`429` + `Retry-After`) in `api-gateway`, and fail-closed distributed JWT JTI revocation (`scaleflow:jwt:revoked:<jti>`) across `auth-service` and `api-gateway`
+- Verified real PostgreSQL 14.23, Kafka 4.1.2, and Memurai 4.1.2 integration tests + 5 E2E notification flows
 
 ## Stage 8: React + TypeScript Dashboard
 - Vite + React + TypeScript + Tailwind CSS SPA in `frontend/`

@@ -1,6 +1,6 @@
 package com.scaleflow.supplier.service;
 
-import com.scaleflow.common.events.EventPublisher;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.common.exception.DuplicateResourceException;
 import com.scaleflow.supplier.domain.*;
 import com.scaleflow.supplier.dto.SupplierDtos.*;
@@ -29,7 +29,7 @@ class SupplierAndPurchaseOrderServiceTest {
     @Mock private SupplierProductRepository supplierProductRepository;
     @Mock private PurchaseOrderRepository poRepository;
     @Mock private PurchaseOrderStatusHistoryRepository historyRepository;
-    @Mock private EventPublisher eventPublisher;
+    @Mock private OutboxService outboxService;
 
     @Test
     void supplier_duplicateCodeThrowsConflict() {
@@ -56,7 +56,7 @@ class SupplierAndPurchaseOrderServiceTest {
 
     @Test
     void purchaseOrder_lifecyclePartialFullAndOverReceiptPrevention() {
-        var poService = new PurchaseOrderService(poRepository, historyRepository, supplierRepository, supplierProductRepository, eventPublisher);
+        var poService = new PurchaseOrderService(poRepository, historyRepository, supplierRepository, supplierProductRepository, outboxService);
         UUID supId = UUID.randomUUID();
         UUID poId = UUID.randomUUID();
         UUID spId = UUID.randomUUID();

@@ -1,6 +1,9 @@
 package com.scaleflow.order.service;
 
+import com.scaleflow.common.events.DomainEvent;
+import com.scaleflow.common.events.ScaleFlowTopics;
 import com.scaleflow.common.exception.ResourceNotFoundException;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.order.domain.Order;
 import com.scaleflow.order.domain.OrderItem;
 import com.scaleflow.order.domain.OrderStatus;
@@ -8,6 +11,7 @@ import com.scaleflow.order.domain.OrderStatusHistory;
 import com.scaleflow.order.dto.OrderDtos.*;
 import com.scaleflow.order.repository.OrderRepository;
 import com.scaleflow.order.repository.OrderStatusHistoryRepository;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,16 +22,23 @@ import java.util.UUID;
 
 /**
  * Executes short-lived database transactions so remote HTTP calls are never held inside a DB transaction.
+ * Business state changes and outbox_events inserts commit atomically in the same database transaction.
  */
 @Component
 public class OrderTxHelper {
 
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository historyRepository;
+    private final OutboxService outboxService;
 
-    public OrderTxHelper(OrderRepository orderRepository, OrderStatusHistoryRepository historyRepository) {
+    public OrderTxHelper(
+            OrderRepository orderRepository,
+            OrderStatusHistoryRepository historyRepository,
+            OutboxService outboxService
+    ) {
         this.orderRepository = orderRepository;
         this.historyRepository = historyRepository;
+        this.outboxService = outboxService;
     }
 
     @Transactional(readOnly = true)
@@ -39,6 +50,23 @@ public class OrderTxHelper {
     public Order createPendingOrder(Order order) {
         Order saved = orderRepository.saveAndFlush(order);
         historyRepository.save(new OrderStatusHistory(saved.getId(), null, OrderStatus.PENDING, "Order created"));
+        outboxService.enqueue(
+                ScaleFlowTopics.ORDER_EVENTS,
+                DomainEvent.of(
+                        "order.created",
+                        "ORDER",
+                        saved.getId().toString(),
+                        MDC.get("correlationId"),
+                        null,
+                        "order-service",
+                        Map.of(
+                                "orderId", saved.getId().toString(),
+                                "orderNumber", saved.getOrderNumber(),
+                                "recipientId", saved.getUserId().toString(),
+                                "totalAmount", saved.getTotalAmount()
+                        )
+                )
+        );
         return saved;
     }
 
@@ -83,6 +111,24 @@ public class OrderTxHelper {
         order.transitionTo(OrderStatus.CONFIRMED, null, false);
         Order saved = orderRepository.saveAndFlush(order);
         historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.CONFIRMED, "Payment succeeded and order confirmed"));
+        outboxService.enqueue(
+                ScaleFlowTopics.ORDER_EVENTS,
+                DomainEvent.of(
+                        "order.confirmed",
+                        "ORDER",
+                        saved.getId().toString(),
+                        MDC.get("correlationId"),
+                        paymentId != null ? paymentId.toString() : null,
+                        "order-service",
+                        Map.of(
+                                "orderId", saved.getId().toString(),
+                                "orderNumber", saved.getOrderNumber(),
+                                "recipientId", saved.getUserId().toString(),
+                                "paymentId", paymentId != null ? paymentId.toString() : "",
+                                "totalAmount", saved.getTotalAmount()
+                        )
+                )
+        );
         return saved;
     }
 
@@ -103,6 +149,24 @@ public class OrderTxHelper {
         order.transitionTo(OrderStatus.FAILED, truncatedReason, compensationRequired);
         Order saved = orderRepository.saveAndFlush(order);
         historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.FAILED, truncatedReason));
+        outboxService.enqueue(
+                ScaleFlowTopics.ORDER_EVENTS,
+                DomainEvent.of(
+                        "order.failed",
+                        "ORDER",
+                        saved.getId().toString(),
+                        MDC.get("correlationId"),
+                        null,
+                        "order-service",
+                        Map.of(
+                                "orderId", saved.getId().toString(),
+                                "orderNumber", saved.getOrderNumber(),
+                                "recipientId", saved.getUserId().toString(),
+                                "compensationRequired", compensationRequired,
+                                "reason", truncatedReason != null ? truncatedReason : "Order failed"
+                        )
+                )
+        );
         return saved;
     }
 
@@ -115,6 +179,23 @@ public class OrderTxHelper {
         order.transitionTo(OrderStatus.CANCELLED, effectiveReason, false);
         Order saved = orderRepository.saveAndFlush(order);
         historyRepository.save(new OrderStatusHistory(orderId, prev, OrderStatus.CANCELLED, effectiveReason));
+        outboxService.enqueue(
+                ScaleFlowTopics.ORDER_EVENTS,
+                DomainEvent.of(
+                        "order.cancelled",
+                        "ORDER",
+                        saved.getId().toString(),
+                        MDC.get("correlationId"),
+                        null,
+                        "order-service",
+                        Map.of(
+                                "orderId", saved.getId().toString(),
+                                "orderNumber", saved.getOrderNumber(),
+                                "recipientId", saved.getUserId().toString(),
+                                "reason", effectiveReason
+                        )
+                )
+        );
         return saved;
     }
 

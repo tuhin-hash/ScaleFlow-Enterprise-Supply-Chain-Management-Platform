@@ -103,28 +103,34 @@ All backend services return a uniform JSON envelope (`ApiResponse<T>`) so the Re
 
 ---
 
-## 3. Kafka Event Contracts
+## 3. Kafka Event Contracts (Stage 7)
 
-All Kafka events share a standard envelope:
+All Kafka events use the versioned `DomainEvent<T>` envelope serialized as JSON:
 ```json
 {
   "eventId": "uuid",
   "eventType": "order.confirmed",
-  "occurredAt": "2026-12-18T13:45:00Z",
+  "eventVersion": "1.0",
+  "aggregateId": "uuid",
+  "aggregateType": "ORDER",
   "correlationId": "uuid",
-  "payload": { ... }
+  "causationId": "uuid-or-null",
+  "occurredAt": "2026-12-19T15:00:00Z",
+  "producer": "order-service",
+  "payload": { "orderId": "...", "orderNumber": "...", "recipientId": "..." }
 }
 ```
 
-| Topic | Producer | Consumers | DLQ Topic |
+| Primary Topic | Producer | Consumer Group | Retry / DLT Topics |
 | :--- | :--- | :--- | :--- |
-| `payment.requested` | `order-service` | `payment-service` | `payment.requested.dlq` |
-| `payment.completed` | `payment-service` | `order-service`, `notification-service` | `payment.completed.dlq` |
-| `payment.failed` | `payment-service` | `order-service`, `notification-service` | `payment.failed.dlq` |
-| `order.confirmed` | `order-service` | `inventory-service`, `shipment-service`, `notification-service` | `order.confirmed.dlq` |
-| `order.cancelled` | `order-service` | `inventory-service`, `notification-service` | `order.cancelled.dlq` |
-| `shipment.updated` | `shipment-service` | `order-service`, `notification-service` | `shipment.updated.dlq` |
-| `inventory.low-stock` | `inventory-service` | `notification-service` | `inventory.low-stock.dlq` |
+| `inventory.events` | `inventory-service` (`outbox_events`) | `notification-service` | `inventory.events.retry` / `inventory.events.dlt` |
+| `order.events` | `order-service` (`outbox_events`) | `notification-service` | `order.events.retry` / `order.events.dlt` |
+| `payment.events` | `payment-service` (`outbox_events`) | `notification-service` | `payment.events.retry` / `payment.events.dlt` |
+| `supplier.events` | `supplier-service` (`outbox_events`) | `notification-service` | `supplier.events.retry` / `supplier.events.dlt` |
+| `shipment.events` | `shipment-service` (`outbox_events`) | `notification-service` | `shipment.events.retry` / `shipment.events.dlt` |
+| `notification.events` | Internal / recovery | `notification-service` | `notification.events.retry` / `notification.events.dlt` |
+
+Delivery guarantee is **at-least-once** (per-service transactional outbox + Kafka producer `acks=all`, `enable.idempotence=true`), paired with idempotent deduplication in `notification-service` (`processed_notification_events`).
 
 ---
 

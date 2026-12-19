@@ -126,7 +126,8 @@ public class AuthService {
         UUID userId = null;
         if (accessToken != null && !accessToken.isBlank()) {
             Claims claims = jwtService.parseAndValidate(accessToken);
-            revocationService.revokeJti(claims.getId());
+            Instant expiresAt = claims.getExpiration() != null ? claims.getExpiration().toInstant() : null;
+            revocationService.revokeJti(claims.getId(), expiresAt);
             userId = UUID.fromString(claims.getSubject());
         }
         if (request != null && request.refreshToken() != null && !request.refreshToken().isBlank()) {

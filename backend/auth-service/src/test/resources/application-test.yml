@@ -13,9 +13,13 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  cache:
+    type: caffeine
 
 scaleflow:
   jwt:
     secret: test-secret-key-for-junit-integration-tests-32-chars
     access-expiration-ms: 900000
     refresh-expiration-ms: 604800000
+  redis:
+    enabled: false

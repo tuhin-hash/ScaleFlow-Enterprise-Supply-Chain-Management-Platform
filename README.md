@@ -1,8 +1,8 @@
 # ScaleFlow – Enterprise Supply Chain Management Platform
 
-ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform built with **Java 21**, **Spring Boot 3**, **PostgreSQL 14**, **Caffeine** (with future **Redis**), an **EventPublisher** abstraction (with future **Apache Kafka**), and **React + TypeScript + Tailwind CSS**.
+ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform built with **Java 21**, **Spring Boot 3**, **PostgreSQL 14**, **Apache Kafka 4.1.2 (KRaft)** with **Transactional Outbox**, **Redis/Memurai 4.1.2** (caching, distributed rate limiting, JWT JTI revocation), and **React + TypeScript + Tailwind CSS**.
 
-**Docker is not required for development.** ScaleFlow runs natively on Windows using a portable JDK 21 on `D:\`, Maven Wrapper, Node.js/npm, and the local PostgreSQL 14 service.
+**Docker is not required for development.** ScaleFlow runs natively on Windows using a portable JDK 21 on `D:\`, Maven Wrapper, Apache Kafka on `D:\Kafka`, Memurai Developer on `D:\Memurai`, Node.js/npm, and the local PostgreSQL 14 service.
 
 ---
 
@@ -24,6 +24,21 @@ ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform bu
 - **Maven Wrapper & Repository**: `backend\mvnw.cmd` with local repository at `D:\.m2` (`backend\.mvn\maven.config`)
 - **npm Cache**: `D:\npm-cache` (`frontend\.npmrc`)
 - **PostgreSQL 14**: Existing Windows service `postgresql-x64-14` on `localhost:5434`
+- **Apache Kafka 4.1.2 (KRaft)**: `D:\Kafka` (`localhost:9092`, controller `9093`, data `D:\Kafka\data`, logs `D:\Kafka\logs`, `delete.topic.enable=false` on Windows). Provision topics via `.\scripts\init-kafka-topics.ps1`.
+- **Memurai Developer 4.1.2 (Redis 7.2.5 compatible)**: `D:\Memurai` (`127.0.0.1:6379`, data `D:\Memurai\data`)
+
+### Starting Local Kafka & Memurai
+```powershell
+# Start Memurai (Redis-compatible)
+& "D:\Memurai\Memurai\memurai.exe" "D:\Memurai\Memurai\memurai.conf"
+
+# Start Apache Kafka 4.1.2 (KRaft single-node; KAFKA_HEAP_OPTS skips Windows 11 wmic check)
+$env:JAVA_HOME = "D:\Java\jdk-21"; $env:LOG_DIR = "D:\Kafka\logs"; $env:KAFKA_HEAP_OPTS = "-Xmx1G -Xms1G"
+& "D:\Kafka\bin\windows\kafka-server-start.bat" "D:\Kafka\config\server.properties"
+
+# Provision primary, retry, and DLT topics (idempotent)
+.\scripts\init-kafka-topics.ps1
+```
 
 ### Session Setup
 Run the project-local environment script in PowerShell (does not modify global Windows environment variables):

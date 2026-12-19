@@ -23,3 +23,7 @@ scaleflow:
     base-url: http://localhost:8083
   supplier:
     base-url: http://localhost:8085
+  kafka:
+    enabled: false
+  outbox:
+    dispatcher-enabled: false

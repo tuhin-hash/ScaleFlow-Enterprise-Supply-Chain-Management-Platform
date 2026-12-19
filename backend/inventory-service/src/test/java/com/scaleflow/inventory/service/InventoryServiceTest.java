@@ -1,6 +1,7 @@
 package com.scaleflow.inventory.service;
 
-import com.scaleflow.common.events.EventPublisher;
+import com.scaleflow.common.events.ScaleFlowTopics;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.inventory.domain.InventoryItem;
 import com.scaleflow.inventory.domain.ReservationStatus;
 import com.scaleflow.inventory.dto.InventoryDtos.InventoryItemResponse;
@@ -41,7 +42,7 @@ class InventoryServiceTest {
     @Mock
     private InventoryReservationTxHelper txHelper;
     @Mock
-    private EventPublisher eventPublisher;
+    private OutboxService outboxService;
 
     private InventoryService inventoryService;
 
@@ -52,7 +53,7 @@ class InventoryServiceTest {
                 productRepository,
                 warehouseRepository,
                 txHelper,
-                eventPublisher
+                outboxService
         );
     }
 
@@ -71,7 +72,7 @@ class InventoryServiceTest {
         );
 
         assertThat(res.availableQty()).isEqualTo(5);
-        verify(eventPublisher).publish(eq("inventory.low-stock"), any());
+        verify(outboxService, times(2)).enqueue(eq(ScaleFlowTopics.INVENTORY_EVENTS), any());
     }
 
     @Test

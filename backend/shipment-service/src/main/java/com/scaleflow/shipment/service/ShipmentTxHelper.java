@@ -1,6 +1,9 @@
 package com.scaleflow.shipment.service;
 
+import com.scaleflow.common.events.DomainEvent;
+import com.scaleflow.common.events.ScaleFlowTopics;
 import com.scaleflow.common.exception.ResourceNotFoundException;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.shipment.domain.*;
 import com.scaleflow.shipment.dto.ShipmentDtos.InboundReceiptResponse;
 import com.scaleflow.shipment.dto.ShipmentDtos.ShipmentResponse;
@@ -8,10 +11,13 @@ import com.scaleflow.shipment.dto.ShipmentDtos.TrackingEventResponse;
 import com.scaleflow.shipment.repository.ShipmentReceiptRecordRepository;
 import com.scaleflow.shipment.repository.ShipmentRepository;
 import com.scaleflow.shipment.repository.ShipmentTrackingEventRepository;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,15 +27,18 @@ public class ShipmentTxHelper {
     private final ShipmentRepository shipmentRepository;
     private final ShipmentTrackingEventRepository trackingRepository;
     private final ShipmentReceiptRecordRepository receiptRepository;
+    private final OutboxService outboxService;
 
     public ShipmentTxHelper(
             ShipmentRepository shipmentRepository,
             ShipmentTrackingEventRepository trackingRepository,
-            ShipmentReceiptRecordRepository receiptRepository
+            ShipmentReceiptRecordRepository receiptRepository,
+            OutboxService outboxService
     ) {
         this.shipmentRepository = shipmentRepository;
         this.trackingRepository = trackingRepository;
         this.receiptRepository = receiptRepository;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -38,6 +47,18 @@ public class ShipmentTxHelper {
         trackingRepository.save(new ShipmentTrackingEvent(
                 saved.getId(), null, ShipmentStatus.CREATED, initialLocation, "Shipment created"
         ));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("shipmentId", saved.getId().toString());
+        payload.put("shipmentNumber", saved.getShipmentNumber());
+        payload.put("shipmentType", saved.getShipmentType().name());
+        if (saved.getCustomerId() != null) {
+            payload.put("recipientId", saved.getCustomerId().toString());
+        }
+        outboxService.enqueue(
+                ScaleFlowTopics.SHIPMENT_EVENTS,
+                DomainEvent.of("shipment.created", "SHIPMENT", saved.getId().toString(),
+                        MDC.get("correlationId"), null, "shipment-service", payload)
+        );
         return saved;
     }
 
@@ -49,6 +70,18 @@ public class ShipmentTxHelper {
         shipment.transitionTo(next);
         Shipment saved = shipmentRepository.saveAndFlush(shipment);
         trackingRepository.save(new ShipmentTrackingEvent(shipmentId, prev, next, location, description));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("shipmentId", saved.getId().toString());
+        payload.put("shipmentNumber", saved.getShipmentNumber());
+        payload.put("status", next.name());
+        if (saved.getCustomerId() != null) {
+            payload.put("recipientId", saved.getCustomerId().toString());
+        }
+        outboxService.enqueue(
+                ScaleFlowTopics.SHIPMENT_EVENTS,
+                DomainEvent.of("shipment." + next.name().toLowerCase(), "SHIPMENT", saved.getId().toString(),
+                        MDC.get("correlationId"), null, "shipment-service", payload)
+        );
         return saved;
     }
 
@@ -100,6 +133,22 @@ public class ShipmentTxHelper {
                     shipmentId, prev, ShipmentStatus.DELIVERED, location,
                     notes != null ? notes : "Inbound delivery confirmed and inventory updated"
             ));
+            outboxService.enqueue(
+                    ScaleFlowTopics.SHIPMENT_EVENTS,
+                    DomainEvent.of(
+                            "shipment.inbound-delivered",
+                            "SHIPMENT",
+                            shipmentId.toString(),
+                            MDC.get("correlationId"),
+                            rec.getPurchaseOrderId() != null ? rec.getPurchaseOrderId().toString() : null,
+                            "shipment-service",
+                            Map.of(
+                                    "shipmentId", shipmentId.toString(),
+                                    "shipmentNumber", shipment.getShipmentNumber(),
+                                    "purchaseOrderId", rec.getPurchaseOrderId().toString()
+                            )
+                    )
+            );
         }
 
         return new InboundReceiptResponse(

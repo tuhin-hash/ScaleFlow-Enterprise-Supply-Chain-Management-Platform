@@ -1,6 +1,9 @@
 package com.scaleflow.inventory.service;
 
+import com.scaleflow.common.events.DomainEvent;
+import com.scaleflow.common.events.ScaleFlowTopics;
 import com.scaleflow.common.exception.ResourceNotFoundException;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.inventory.domain.InventoryItem;
 import com.scaleflow.inventory.domain.ReservationStatus;
 import com.scaleflow.inventory.domain.StockReservation;
@@ -10,12 +13,14 @@ import com.scaleflow.inventory.exception.InsufficientStockException;
 import com.scaleflow.inventory.exception.InvalidStateTransitionException;
 import com.scaleflow.inventory.repository.InventoryItemRepository;
 import com.scaleflow.inventory.repository.StockReservationRepository;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -27,13 +32,16 @@ public class InventoryReservationTxHelper {
 
     private final InventoryItemRepository inventoryRepository;
     private final StockReservationRepository reservationRepository;
+    private final OutboxService outboxService;
 
     public InventoryReservationTxHelper(
             InventoryItemRepository inventoryRepository,
-            StockReservationRepository reservationRepository
+            StockReservationRepository reservationRepository,
+            OutboxService outboxService
     ) {
         this.inventoryRepository = inventoryRepository;
         this.reservationRepository = reservationRepository;
+        this.outboxService = outboxService;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -61,6 +69,26 @@ public class InventoryReservationTxHelper {
                 Instant.now().plus(ttlMinutes, ChronoUnit.MINUTES)
         );
         reservationRepository.save(reservation);
+
+        if (item.getAvailableQty() <= item.getReorderThreshold()) {
+            outboxService.enqueue(
+                    ScaleFlowTopics.INVENTORY_EVENTS,
+                    DomainEvent.of(
+                            "inventory.low-stock",
+                            "INVENTORY",
+                            item.getProductId().toString(),
+                            MDC.get("correlationId"),
+                            request.orderId() != null ? request.orderId().toString() : null,
+                            "inventory-service",
+                            Map.of(
+                                    "productId", item.getProductId().toString(),
+                                    "warehouseId", item.getWarehouseId().toString(),
+                                    "availableQty", item.getAvailableQty(),
+                                    "reorderThreshold", item.getReorderThreshold()
+                            )
+                    )
+            );
+        }
 
         return toResponse(reservation);
     }

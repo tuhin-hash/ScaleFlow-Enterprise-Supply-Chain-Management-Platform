@@ -17,3 +17,7 @@ spring:
 scaleflow:
   jwt:
     secret: test-secret-key-for-junit-integration-tests-32-chars
+  kafka:
+    enabled: false
+  outbox:
+    dispatcher-enabled: false

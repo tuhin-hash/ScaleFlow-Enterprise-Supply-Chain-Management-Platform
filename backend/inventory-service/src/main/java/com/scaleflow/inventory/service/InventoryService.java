@@ -1,8 +1,9 @@
 package com.scaleflow.inventory.service;
 
 import com.scaleflow.common.events.DomainEvent;
-import com.scaleflow.common.events.EventPublisher;
+import com.scaleflow.common.events.ScaleFlowTopics;
 import com.scaleflow.common.exception.ResourceNotFoundException;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.inventory.domain.InventoryItem;
 import com.scaleflow.inventory.dto.InventoryDtos.*;
 import com.scaleflow.inventory.exception.ConcurrencyConflictException;
@@ -31,20 +32,20 @@ public class InventoryService {
     private final ProductRepository productRepository;
     private final WarehouseRepository warehouseRepository;
     private final InventoryReservationTxHelper txHelper;
-    private final EventPublisher eventPublisher;
+    private final OutboxService outboxService;
 
     public InventoryService(
             InventoryItemRepository inventoryRepository,
             ProductRepository productRepository,
             WarehouseRepository warehouseRepository,
             InventoryReservationTxHelper txHelper,
-            EventPublisher eventPublisher
+            OutboxService outboxService
     ) {
         this.inventoryRepository = inventoryRepository;
         this.productRepository = productRepository;
         this.warehouseRepository = warehouseRepository;
         this.txHelper = txHelper;
-        this.eventPublisher = eventPublisher;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -77,15 +78,43 @@ public class InventoryService {
 
         InventoryItem saved = inventoryRepository.saveAndFlush(item);
 
+        String correlationId = MDC.get("correlationId");
+        outboxService.enqueue(
+                ScaleFlowTopics.INVENTORY_EVENTS,
+                DomainEvent.of(
+                        "inventory.stock-adjusted",
+                        "INVENTORY",
+                        saved.getProductId().toString(),
+                        correlationId,
+                        null,
+                        "inventory-service",
+                        Map.of(
+                                "productId", saved.getProductId().toString(),
+                                "warehouseId", saved.getWarehouseId().toString(),
+                                "delta", request.delta(),
+                                "availableQty", saved.getAvailableQty(),
+                                "reorderThreshold", saved.getReorderThreshold()
+                        )
+                )
+        );
+
         if (saved.getAvailableQty() <= saved.getReorderThreshold()) {
-            eventPublisher.publish(
-                    "inventory.low-stock",
-                    DomainEvent.of("inventory.low-stock", MDC.get("correlationId"), Map.of(
-                            "productId", saved.getProductId().toString(),
-                            "warehouseId", saved.getWarehouseId().toString(),
-                            "availableQty", saved.getAvailableQty(),
-                            "reorderThreshold", saved.getReorderThreshold()
-                    ))
+            outboxService.enqueue(
+                    ScaleFlowTopics.INVENTORY_EVENTS,
+                    DomainEvent.of(
+                            "inventory.low-stock",
+                            "INVENTORY",
+                            saved.getProductId().toString(),
+                            correlationId,
+                            null,
+                            "inventory-service",
+                            Map.of(
+                                    "productId", saved.getProductId().toString(),
+                                    "warehouseId", saved.getWarehouseId().toString(),
+                                    "availableQty", saved.getAvailableQty(),
+                                    "reorderThreshold", saved.getReorderThreshold()
+                            )
+                    )
             );
         }
 

@@ -1,6 +1,9 @@
 package com.scaleflow.payment.service;
 
+import com.scaleflow.common.events.DomainEvent;
+import com.scaleflow.common.events.ScaleFlowTopics;
 import com.scaleflow.common.exception.ResourceNotFoundException;
+import com.scaleflow.common.outbox.OutboxService;
 import com.scaleflow.payment.domain.*;
 import com.scaleflow.payment.dto.PaymentDtos.PaymentResponse;
 import com.scaleflow.payment.dto.PaymentDtos.PaymentTransactionResponse;
@@ -8,10 +11,12 @@ import com.scaleflow.payment.dto.PaymentDtos.RefundResponse;
 import com.scaleflow.payment.repository.PaymentRepository;
 import com.scaleflow.payment.repository.PaymentTransactionRepository;
 import com.scaleflow.payment.repository.RefundRepository;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,15 +26,18 @@ public class PaymentTxHelper {
     private final PaymentRepository paymentRepository;
     private final PaymentTransactionRepository transactionRepository;
     private final RefundRepository refundRepository;
+    private final OutboxService outboxService;
 
     public PaymentTxHelper(
             PaymentRepository paymentRepository,
             PaymentTransactionRepository transactionRepository,
-            RefundRepository refundRepository
+            RefundRepository refundRepository,
+            OutboxService outboxService
     ) {
         this.paymentRepository = paymentRepository;
         this.transactionRepository = transactionRepository;
         this.refundRepository = refundRepository;
+        this.outboxService = outboxService;
     }
 
     @Transactional(readOnly = true)
@@ -77,6 +85,26 @@ public class PaymentTxHelper {
                 saved.getAmount(),
                 message
         ));
+
+        String eventType = succeeded ? "payment.completed" : "payment.failed";
+        outboxService.enqueue(
+                ScaleFlowTopics.PAYMENT_EVENTS,
+                DomainEvent.of(
+                        eventType,
+                        "PAYMENT",
+                        saved.getId().toString(),
+                        MDC.get("correlationId"),
+                        saved.getOrderId().toString(),
+                        "payment-service",
+                        Map.of(
+                                "paymentId", saved.getId().toString(),
+                                "orderId", saved.getOrderId().toString(),
+                                "recipientId", saved.getUserId().toString(),
+                                "status", saved.getStatus().name(),
+                                "reason", failureReason != null ? failureReason : ""
+                        )
+                )
+        );
         return saved;
     }
 
@@ -119,6 +147,26 @@ public class PaymentTxHelper {
             payment.transitionTo(next, null, null);
             paymentRepository.saveAndFlush(payment);
         }
+
+        String eventType = succeeded ? "payment.refunded" : "payment.refund_failed";
+        outboxService.enqueue(
+                ScaleFlowTopics.PAYMENT_EVENTS,
+                DomainEvent.of(
+                        eventType,
+                        "PAYMENT",
+                        payment.getId().toString(),
+                        MDC.get("correlationId"),
+                        savedRefund.getId().toString(),
+                        "payment-service",
+                        Map.of(
+                                "paymentId", paymentId.toString(),
+                                "orderId", payment.getOrderId().toString(),
+                                "refundId", savedRefund.getId().toString(),
+                                "recipientId", payment.getUserId().toString(),
+                                "status", savedRefund.getStatus().name()
+                        )
+                )
+        );
 
         return savedRefund;
     }

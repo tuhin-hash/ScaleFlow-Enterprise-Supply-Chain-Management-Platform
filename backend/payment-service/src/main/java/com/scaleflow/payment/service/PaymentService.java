@@ -105,21 +105,9 @@ public class PaymentService {
                     result.message()
             );
 
-            String topic = result.succeeded() ? "payment.completed" : "payment.failed";
-            eventPublisher.publish(topic, DomainEvent.of(topic, MDC.get("correlationId"), Map.of(
-                    "paymentId", completed.getId().toString(),
-                    "orderId", completed.getOrderId().toString(),
-                    "status", completed.getStatus().name()
-            )));
-
             return new PaymentCreationResult(txHelper.toResponse(completed), true);
         } catch (PaymentTimeoutException ex) {
             txHelper.completePayment(payment.getId(), false, null, ex.getMessage());
-            eventPublisher.publish("payment.failed", DomainEvent.of("payment.failed", MDC.get("correlationId"), Map.of(
-                    "paymentId", payment.getId().toString(),
-                    "orderId", payment.getOrderId().toString(),
-                    "reason", ex.getMessage()
-            )));
             throw ex;
         }
     }
@@ -179,13 +167,6 @@ public class PaymentService {
                 result.message(),
                 isFullRefund
         );
-
-        String topic = result.succeeded() ? "payment.refunded" : "payment.refund_failed";
-        eventPublisher.publish(topic, DomainEvent.of(topic, MDC.get("correlationId"), Map.of(
-                "paymentId", paymentId.toString(),
-                "refundId", saved.getId().toString(),
-                "status", saved.getStatus().name()
-        )));
 
         return txHelper.toRefundResponse(saved);
     }

@@ -23,12 +23,20 @@ spring:
     type: caffeine
     caffeine:
       spec: maximumSize=10000,expireAfterWrite=15m
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:2s}
 
 scaleflow:
   jwt:
     secret: ${JWT_SECRET:dev-only-override-this-secret-key-at-least-32-chars}
     access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000}
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000}
+  redis:
+    enabled: ${REDIS_ENABLED:true}
 
 management:
   endpoints:

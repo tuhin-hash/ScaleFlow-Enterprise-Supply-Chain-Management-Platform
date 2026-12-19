@@ -5,7 +5,7 @@
 - **Password Storage**: Passwords are hashed using **BCrypt** (cost factor 12) in `auth-service`. Plaintext passwords are never logged or persisted.
 - **Access Tokens**: Short-lived signed **JWT** (`HS256`, 15-minute TTL) containing `sub` (userId), `email`, `roles`, `jti` (unique token ID), `iat`, and `exp`.
 - **Refresh Tokens**: Cryptographically random opaque tokens (7-day TTL), stored hashed in `scaleflow_auth.refresh_tokens` for rotation and revocation.
-- **Logout / Revocation**: On logout, the refresh token is revoked in PostgreSQL and the active access token's `jti` is recorded in a **Caffeine** revocation cache (until its natural `exp`), with a clean upgrade path to **Redis** in Stage 6 for multi-instance deployments.
+- **Logout / Distributed Revocation (Stage 7)**: On logout, the refresh token is revoked (hashed) in PostgreSQL and the access token's `jti` (never the raw JWT) is stored in Redis (`scaleflow:jwt:revoked:<jti>`) with TTL matching the token's remaining lifetime. Both `auth-service` (`TokenRevocationService`) and `api-gateway` (`JwtValidationFilter`) check Redis on protected requests and **fail closed with HTTP `503 Service Unavailable`** if Redis is unreachable (never silently accepting potentially revoked tokens). Caffeine fallback is restricted to isolated unit tests (`scaleflow.redis.enabled=false`).
 
 ---
 
@@ -38,7 +38,7 @@ Role-based access control is enforced at the API Gateway (coarse-grained route p
 ## 4. Input Validation & Hardening
 - **Request Validation**: All DTOs use `jakarta.validation` constraints (`@NotBlank`, `@Email`, `@Positive`, `@Size`, `@Valid`) with a centralized `@RestControllerAdvice` returning sanitized field errors without stack traces.
 - **CORS**: Restricted at `api-gateway` to configured frontend origins (e.g., `http://localhost:5173` in local dev).
-- **Rate Limiting**: Redis-backed token-bucket rate limiting at `api-gateway` (stricter limits on `/api/v1/auth/login` and `/api/v1/auth/register`).
+- **Distributed Rate Limiting (Stage 7)**: `api-gateway` (`RedisRateLimitFilter`) enforces atomic Redis Lua (`INCR` + `PEXPIRE`) limits returning **HTTP `429 Too Many Requests`** with `Retry-After`, `X-RateLimit-Limit`, and `X-RateLimit-Remaining` headers: login (`10/60s`), register (`10/60s`), refresh (`20/60s`), default (`120/60s`). Auth routes default to fail-closed (`503`) on Redis outage; general routes default to fail-open with warning logs (both configurable).
 - **SQL Injection Prevention**: Parameterized JPA/Hibernate queries only; no string-concatenated native SQL.
 - **Payment Simulation Safety**: `payment-service` accepts only safe method labels (`SIMULATED_CARD`, `SIMULATED_UPI`, `SIMULATED_BANK_TRANSFER`) and never stores or logs card numbers, CVVs, or banking credentials. Ownership is enforced from the verified JWT `sub` claim.
 - **Notification & Template Safety**: `notification-service` derives recipient identity strictly from the verified JWT `sub` claim (preventing IDOR on personal notifications and read-marking), restricts `/internal/**` endpoints to `ADMIN`/`PROCUREMENT_MANAGER`/`WAREHOUSE_MANAGER`/`SUPPORT`, restricts `/templates/**` to `ADMIN`/`SUPPORT`, uses literal `{{variable}}` substitution without code/SpEL evaluation, and never logs simulated email body content.

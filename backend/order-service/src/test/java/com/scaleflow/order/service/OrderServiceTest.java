@@ -107,7 +107,7 @@ class OrderServiceTest {
         assertThat(res.status()).isEqualTo(OrderStatus.CONFIRMED);
         assertThat(res.totalAmount()).isEqualByComparingTo("150.00");
         verify(txHelper).markPaymentPending(any(), any());
-        verify(eventPublisher).publish(eq("order.confirmed"), any());
+        verify(txHelper).markConfirmed(any(), any(), any());
     }
 
     @Test
@@ -138,7 +138,6 @@ class OrderServiceTest {
 
         verify(inventoryClient).releaseReservation(resId, "jwt");
         verify(txHelper).markFailed(any(), argThat(Map -> Map.isEmpty()), contains("Declined"), eq(false));
-        verify(eventPublisher).publish(eq("order.failed"), any());
     }
 
     @Test

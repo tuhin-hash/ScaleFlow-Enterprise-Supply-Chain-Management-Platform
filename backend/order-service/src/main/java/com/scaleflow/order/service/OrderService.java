@@ -175,17 +175,8 @@ public class OrderService {
                 throw new PaymentProcessingException(reason, HttpStatus.PAYMENT_REQUIRED);
             }
 
-            // 7. Payment succeeded -> CONFIRMED
+            // 7. Payment succeeded -> CONFIRMED (outbox event persisted atomically inside OrderTxHelper)
             Order confirmed = txHelper.markConfirmed(pendingOrder.getId(), succeededReservations, paymentResult.id());
-            eventPublisher.publish(
-                    "order.confirmed",
-                    DomainEvent.of("order.confirmed", MDC.get("correlationId"), Map.of(
-                            "orderId", confirmed.getId().toString(),
-                            "orderNumber", confirmed.getOrderNumber(),
-                            "paymentId", paymentResult.id().toString(),
-                            "totalAmount", confirmed.getTotalAmount()
-                    ))
-            );
             return new OrderCreationResult(txHelper.toResponse(confirmed), true);
         } catch (RuntimeException ex) {
             // 8. Reservation or payment failed -> compensate all reserved inventory
@@ -225,13 +216,6 @@ public class OrderService {
         }
 
         Order cancelled = txHelper.markCancelled(orderId, reason);
-        eventPublisher.publish(
-                "order.cancelled",
-                DomainEvent.of("order.cancelled", MDC.get("correlationId"), Map.of(
-                        "orderId", cancelled.getId().toString(),
-                        "orderNumber", cancelled.getOrderNumber()
-                ))
-        );
         return txHelper.toResponse(cancelled);
     }
 
@@ -306,14 +290,6 @@ public class OrderService {
                 : originalReason;
 
         txHelper.markFailed(orderId, uncompensatedReservations, failureMsg, compensationRequired);
-        eventPublisher.publish(
-                "order.failed",
-                DomainEvent.of("order.failed", MDC.get("correlationId"), Map.of(
-                        "orderId", orderId.toString(),
-                        "compensationRequired", compensationRequired,
-                        "reason", failureMsg != null ? failureMsg : "Order failed"
-                ))
-        );
     }
 
     private OrderResponse resolveIdempotentOrder(Order existing, String requestHash) {

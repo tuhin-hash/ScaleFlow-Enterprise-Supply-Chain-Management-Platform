@@ -91,10 +91,6 @@ public class ShipmentService {
         );
 
         Shipment saved = txHelper.createShipment(shipment, req.originAddress().trim());
-        eventPublisher.publish("shipment.created", DomainEvent.of("shipment.created", MDC.get("correlationId"), Map.of(
-                "shipmentId", saved.getId().toString(),
-                "shipmentType", saved.getShipmentType().name()
-        )));
         return txHelper.toResponse(saved);
     }
 
@@ -122,10 +118,6 @@ public class ShipmentService {
             throw new InvalidShipmentStateException("Inbound supplier shipments must be delivered via /inbound-deliveries");
         }
         Shipment updated = txHelper.transitionStatus(id, req.newStatus(), req.location(), req.description().trim());
-        eventPublisher.publish("shipment.status-changed", DomainEvent.of("shipment." + req.newStatus().name().toLowerCase(), MDC.get("correlationId"), Map.of(
-                "shipmentId", id.toString(),
-                "status", req.newStatus().name()
-        )));
         return txHelper.toResponse(updated);
     }
 
@@ -205,13 +197,8 @@ public class ShipmentService {
             throw ex;
         }
 
-        // 4. Mark receipt COMPLETED and shipment DELIVERED
-        InboundReceiptResponse response = txHelper.completeInboundReceipt(receipt.getId(), shipmentId, req.location(), req.notes());
-        eventPublisher.publish("shipment.inbound-delivered", DomainEvent.of("shipment.inbound-delivered", MDC.get("correlationId"), Map.of(
-                "shipmentId", shipmentId.toString(),
-                "purchaseOrderId", shipment.getPurchaseOrderId().toString()
-        )));
-        return response;
+        // 4. Mark receipt COMPLETED and shipment DELIVERED (outbox event written atomically)
+        return txHelper.completeInboundReceipt(receipt.getId(), shipmentId, req.location(), req.notes());
     }
 
     @Transactional(readOnly = true)
