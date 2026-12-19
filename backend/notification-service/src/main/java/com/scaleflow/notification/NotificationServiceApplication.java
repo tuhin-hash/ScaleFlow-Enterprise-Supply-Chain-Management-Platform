@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 
 @SpringBootApplication
-@Import({GlobalExceptionHandler.class, CorrelationIdFilter.class})
+@Import({GlobalExceptionHandler.class, CorrelationIdFilter.class, com.scaleflow.common.web.SecurityHeadersFilter.class})
 public class NotificationServiceApplication {
 
     public static void main(String[] args) {

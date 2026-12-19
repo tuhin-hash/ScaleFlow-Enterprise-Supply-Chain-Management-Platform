@@ -82,7 +82,11 @@ public class SupplierController {
             @RequestParam(defaultValue = "desc") String sortDir,
             HttpServletRequest httpRequest
     ) {
-        Sort sort = "asc".equalsIgnoreCase(sortDir) ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
+        Sort sort = com.scaleflow.common.web.SortValidator.buildSort(
+                sortBy, sortDir,
+                java.util.Set.of("createdAt", "updatedAt", "supplierCode", "companyName", "city", "status"),
+                "createdAt"
+        );
         PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100), sort);
         return ResponseEntity.ok(ApiResponse.ok(supplierService.search(companyName, city, status, pageable), httpRequest.getRequestURI()));
     }

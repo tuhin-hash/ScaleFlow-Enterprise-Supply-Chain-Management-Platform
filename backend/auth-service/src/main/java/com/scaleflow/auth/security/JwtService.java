@@ -17,6 +17,9 @@ import java.util.UUID;
 @Service
 public class JwtService {
 
+    public static final String ISSUER = "scaleflow-auth";
+    public static final String AUDIENCE = "scaleflow-api";
+
     private final JwtProperties properties;
     private final SecretKey signingKey;
 
@@ -30,9 +33,12 @@ public class JwtService {
         Instant expiry = now.plusMillis(properties.accessExpirationMs());
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
+                .issuer(ISSUER)
+                .audience().add(AUDIENCE).and()
                 .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .claim("roles", user.getRole().name())
+                .claim("typ", "access")
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))
                 .signWith(signingKey)
@@ -41,11 +47,18 @@ public class JwtService {
 
     public Claims parseAndValidate(String token) {
         try {
-            return Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(signingKey)
+                    .requireIssuer(ISSUER)
+                    .requireAudience(AUDIENCE)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+            String role = claims.get("roles", String.class);
+            if (claims.getSubject() == null || claims.getSubject().isBlank() || role == null || role.isBlank()) {
+                throw new InvalidTokenException("Invalid JWT claims");
+            }
+            return claims;
         } catch (JwtException | IllegalArgumentException ex) {
             throw new InvalidTokenException("Invalid or expired JWT token");
         }

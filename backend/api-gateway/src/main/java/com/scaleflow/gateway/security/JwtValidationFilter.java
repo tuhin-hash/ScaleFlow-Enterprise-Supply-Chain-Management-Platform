@@ -35,6 +35,9 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
 
     private static final Logger log = LoggerFactory.getLogger(JwtValidationFilter.class);
     private static final String REVOKED_JTI_PREFIX = "scaleflow:jwt:revoked:";
+    private static final String EXPECTED_ISSUER = "scaleflow-auth";
+    private static final String EXPECTED_AUDIENCE = "scaleflow-api";
+    private static final java.util.regex.Pattern SAFE_ID = java.util.regex.Pattern.compile("^[a-zA-Z0-9._-]{1,64}$");
 
     private static final List<String> PUBLIC_PATHS = List.of(
             "/api/v1/auth/register",
@@ -81,17 +84,28 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
         String path = request.getURI().getPath();
-        String correlationId = request.getHeaders().getFirst("X-Correlation-Id");
-        if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        String rawCorr = request.getHeaders().getFirst("X-Correlation-Id");
+        String correlationId = (rawCorr != null && SAFE_ID.matcher(rawCorr.trim()).matches())
+                ? rawCorr.trim()
+                : UUID.randomUUID().toString();
+        String requestId = UUID.randomUUID().toString();
 
         final String finalCorrelationId = correlationId;
-        exchange.getResponse().getHeaders().set("X-Correlation-Id", finalCorrelationId);
+        var respHeaders = exchange.getResponse().getHeaders();
+        respHeaders.set("X-Correlation-Id", finalCorrelationId);
+        respHeaders.set("X-Request-Id", requestId);
+        respHeaders.set("X-Content-Type-Options", "nosniff");
+        respHeaders.set("X-Frame-Options", "DENY");
+        respHeaders.set("Referrer-Policy", "no-referrer");
+        respHeaders.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+        if (path.startsWith("/api/")) {
+            respHeaders.set("Cache-Control", "no-store");
+        }
 
         if (isPublicPath(path)) {
             ServerHttpRequest mutated = request.mutate()
                     .header("X-Correlation-Id", finalCorrelationId)
+                    .header("X-Request-Id", requestId)
                     .build();
             return chain.filter(exchange.mutate().request(mutated).build());
         }
@@ -105,9 +119,21 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(signingKey)
+                    .requireIssuer(EXPECTED_ISSUER)
+                    .requireAudience(EXPECTED_AUDIENCE)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
+
+            String role = claims.get("roles", String.class);
+            if (claims.getSubject() == null || claims.getSubject().isBlank() || role == null || role.isBlank()) {
+                return writeUnauthorized(exchange, path, "Invalid JWT claims");
+            }
+
+            if ((path.startsWith("/actuator/metrics") || path.startsWith("/actuator/gateway"))
+                    && !"ADMIN".equalsIgnoreCase(role)) {
+                return writeError(exchange, HttpStatus.FORBIDDEN, "FORBIDDEN", "ADMIN role required for management endpoint", path);
+            }
 
             if (redisRevocationEnabled && claims.getId() != null && !claims.getId().isBlank()) {
                 return redisTemplate.hasKey(REVOKED_JTI_PREFIX + claims.getId())
@@ -115,7 +141,7 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
                             if (Boolean.TRUE.equals(revoked)) {
                                 return writeError(exchange, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "JWT token has been revoked", path);
                             }
-                            return forwardWithClaims(exchange, chain, request, claims, finalCorrelationId);
+                            return forwardWithClaims(exchange, chain, request, claims, finalCorrelationId, requestId);
                         })
                         .onErrorResume(ex -> {
                             log.error("[JwtValidationFilter] Redis revocation check failed; failing closed with 503");
@@ -123,7 +149,7 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
                         });
             }
 
-            return forwardWithClaims(exchange, chain, request, claims, finalCorrelationId);
+            return forwardWithClaims(exchange, chain, request, claims, finalCorrelationId, requestId);
         } catch (JwtException | IllegalArgumentException ex) {
             return writeUnauthorized(exchange, path, "Invalid or expired JWT token");
         }
@@ -134,15 +160,17 @@ public class JwtValidationFilter implements GlobalFilter, Ordered {
             GatewayFilterChain chain,
             ServerHttpRequest request,
             Claims claims,
-            String correlationId
+            String correlationId,
+            String requestId
     ) {
         ServerHttpRequest mutated = request.mutate()
                 .headers(headers -> {
                     headers.remove("X-User-Id");
                     headers.remove("X-User-Roles");
                     headers.set("X-User-Id", claims.getSubject());
-                    headers.set("X-User-Roles", String.valueOf(claims.get("roles")));
+                    headers.set("X-User-Roles", claims.get("roles", String.class));
                     headers.set("X-Correlation-Id", correlationId);
+                    headers.set("X-Request-Id", requestId);
                 })
                 .build();
         return chain.filter(exchange.mutate().request(mutated).build());

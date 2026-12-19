@@ -7,15 +7,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.List;
 
 /**
  * Centralized exception handler for Spring MVC services.
+ * Prevents leaking stack traces or internal exception details to clients.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -27,7 +31,7 @@ public class GlobalExceptionHandler {
             BaseDomainException ex,
             HttpServletRequest request
     ) {
-        log.warn("Domain error [{}]: {}", ex.getErrorCode(), ex.getMessage());
+        log.warn("Domain error [{}] at {}: {}", ex.getErrorCode(), request.getRequestURI(), ex.getMessage());
         return ResponseEntity
                 .status(ex.getStatus())
                 .body(ApiResponse.error(ex.getErrorCode(), ex.getMessage(), null, request.getRequestURI()));
@@ -48,6 +52,30 @@ public class GlobalExceptionHandler {
         return ResponseEntity
                 .status(HttpStatus.BAD_REQUEST)
                 .body(ApiResponse.error("VALIDATION_ERROR", "Input validation failed", details, request.getRequestURI()));
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class, MissingRequestHeaderException.class})
+    public ResponseEntity<ApiResponse<Void>> handleBadRequest(
+            Exception ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Bad request at {}: {}", request.getRequestURI(), ex.getMessage());
+        String msg = ex instanceof IllegalArgumentException
+                ? ex.getMessage()
+                : "Invalid or missing request parameter/header";
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error("BAD_REQUEST", msg, null, request.getRequestURI()));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMalformedBody(
+            HttpMessageNotReadableException ex,
+            HttpServletRequest request
+    ) {
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error("MALFORMED_JSON", "Request body is missing or malformed", null, request.getRequestURI()));
     }
 
     @ExceptionHandler(Exception.class)

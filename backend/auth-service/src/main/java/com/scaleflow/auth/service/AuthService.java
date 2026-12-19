@@ -100,14 +100,20 @@ public class AuthService {
         return issueTokens(user);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = InvalidTokenException.class)
     public AuthResponse refresh(RefreshRequest request) {
         String tokenHash = sha256Hex(request.refreshToken());
         RefreshToken stored = refreshTokenRepository.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new InvalidTokenException("Invalid refresh token"));
 
-        if (stored.isRevoked() || stored.isExpired()) {
-            recordAudit(stored.getUserId(), null, "TOKEN_REFRESH", false, "Refresh token revoked or expired");
+        if (stored.isRevoked()) {
+            // Refresh-token reuse detected: revoke all active refresh tokens for this user to contain session theft
+            refreshTokenRepository.revokeAllActiveForUser(stored.getUserId());
+            recordAudit(stored.getUserId(), null, "TOKEN_REFRESH_REUSE", false, "Revoked refresh token reused; all active sessions invalidated");
+            throw new InvalidTokenException("Refresh token has been revoked; please sign in again");
+        }
+        if (stored.isExpired()) {
+            recordAudit(stored.getUserId(), null, "TOKEN_REFRESH", false, "Refresh token expired");
             throw new InvalidTokenException("Refresh token is expired or revoked");
         }
 

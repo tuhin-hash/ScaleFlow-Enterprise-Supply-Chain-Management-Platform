@@ -43,8 +43,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String token = header.substring(7);
         try {
             Claims claims = jwtService.parseAndValidate(token);
-            if (!revocationService.isRevoked(claims.getId())) {
-                String role = claims.get("roles", String.class);
+            String role = claims.get("roles", String.class);
+            if (role != null && !role.isBlank() && !revocationService.isRevoked(claims.getId())) {
                 var auth = new UsernamePasswordAuthenticationToken(
                         claims.getSubject(),
                         token,

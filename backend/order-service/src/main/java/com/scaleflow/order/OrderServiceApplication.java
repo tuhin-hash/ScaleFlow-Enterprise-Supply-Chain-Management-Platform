@@ -16,7 +16,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @SpringBootApplication
 @EntityScan(basePackages = {"com.scaleflow.order.domain", "com.scaleflow.common.outbox"})
 @EnableJpaRepositories(basePackages = {"com.scaleflow.order.repository", "com.scaleflow.common.outbox"})
-@Import({GlobalExceptionHandler.class, CorrelationIdFilter.class, OutboxConfiguration.class})
+@Import({GlobalExceptionHandler.class, CorrelationIdFilter.class, com.scaleflow.common.web.SecurityHeadersFilter.class, OutboxConfiguration.class})
 public class OrderServiceApplication {
 
     public static void main(String[] args) {

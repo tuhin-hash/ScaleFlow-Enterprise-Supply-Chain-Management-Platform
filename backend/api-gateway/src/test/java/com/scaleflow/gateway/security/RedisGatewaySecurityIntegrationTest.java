@@ -90,6 +90,8 @@ class RedisGatewaySecurityIntegrationTest {
         String jti = "gw-revoked-" + UUID.randomUUID();
         String jwt = Jwts.builder()
                 .id(jti)
+                .issuer("scaleflow-auth")
+                .audience().add("scaleflow-api").and()
                 .subject(UUID.randomUUID().toString())
                 .claim("roles", "CUSTOMER")
                 .issuedAt(Date.from(Instant.now()))

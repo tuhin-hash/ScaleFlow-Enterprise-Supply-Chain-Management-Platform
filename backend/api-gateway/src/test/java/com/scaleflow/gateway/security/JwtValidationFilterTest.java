@@ -60,6 +60,8 @@ class JwtValidationFilterTest {
     @Test
     void protectedPath_validTokenStripsSpoofedHeadersAndInjectsVerifiedClaims() {
         String jwt = Jwts.builder()
+                .issuer("scaleflow-auth")
+                .audience().add("scaleflow-api").and()
                 .subject("user-123")
                 .claim("roles", "ADMIN")
                 .issuedAt(Date.from(Instant.now()))
@@ -71,6 +73,7 @@ class JwtValidationFilterTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
                 .header("X-User-Id", "spoofed-id")
                 .header("X-User-Roles", "SUPER_ROOT")
+                .header("X-Correlation-Id", "bad\r\ninjected")
                 .build();
         var exchange = MockServerWebExchange.from(request);
 
@@ -85,5 +88,41 @@ class JwtValidationFilterTest {
         assertThat(captured.get()).isNotNull();
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Id")).isEqualTo("user-123");
         assertThat(captured.get().getRequest().getHeaders().getFirst("X-User-Roles")).isEqualTo("ADMIN");
+        assertThat(captured.get().getRequest().getHeaders().getFirst("X-Correlation-Id")).doesNotContain("\r").doesNotContain("\n");
+        assertThat(exchange.getResponse().getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(exchange.getResponse().getHeaders().getFirst("X-Frame-Options")).isEqualTo("DENY");
+    }
+
+    @Test
+    void protectedPath_wrongIssuerAndCustomerOnActuatorMetricsRejected() {
+        String wrongIssuer = Jwts.builder()
+                .issuer("evil-issuer")
+                .audience().add("scaleflow-api").and()
+                .subject("user-123")
+                .claim("roles", "ADMIN")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(300)))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        var exWrong = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/orders")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + wrongIssuer).build());
+        filter.filter(exWrong, ex -> Mono.error(new AssertionError("Should reject wrong issuer"))).block();
+        assertThat(exWrong.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        String customerJwt = Jwts.builder()
+                .issuer("scaleflow-auth")
+                .audience().add("scaleflow-api").and()
+                .subject("cust-1")
+                .claim("roles", "CUSTOMER")
+                .issuedAt(Date.from(Instant.now()))
+                .expiration(Date.from(Instant.now().plusSeconds(300)))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        var exMetrics = MockServerWebExchange.from(MockServerHttpRequest.get("/actuator/metrics")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerJwt).build());
+        filter.filter(exMetrics, ex -> Mono.error(new AssertionError("Should reject CUSTOMER on metrics"))).block();
+        assertThat(exMetrics.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 }
