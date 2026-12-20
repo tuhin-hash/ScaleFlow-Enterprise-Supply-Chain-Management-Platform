@@ -170,7 +170,7 @@ export const ShipmentTracker3D: React.FC<{
                       toneMapped={false}
                     />
                   </mesh>
-                  <Html position={[0, 1.0, -1.2]} center style={{ pointerEvents: 'none' }}>
+                  <Html position={[0, i % 2 === 0 ? 0.92 : 1.48, -1.2]} center style={{ pointerEvents: 'none' }}>
                     <span
                       className={`whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
                         reached

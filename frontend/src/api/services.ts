@@ -1,4 +1,4 @@
-import { http, newIdempotencyKey } from './http';
+import { API_BASE_URL, http, newIdempotencyKey } from './http';
 import type {
   AddSupplierProductRequest,
   AdvanceStatusRequest,
@@ -501,6 +501,10 @@ export const notificationApi = {
 };
 
 export async function checkGatewayHealth(): Promise<{ status: string }> {
-  const res = await http.get<{ status: string }>('/actuator/health', { timeout: 4000 });
-  return res.data;
+  const res = await fetch(`${API_BASE_URL}/actuator/health`, {
+    method: 'GET',
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!res.ok) throw new Error(`Gateway health HTTP ${res.status}`);
+  return (await res.json()) as { status: string };
 }
