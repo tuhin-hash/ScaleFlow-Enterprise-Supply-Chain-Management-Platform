@@ -13,6 +13,7 @@ ScaleFlow is a microservice-based Enterprise Supply Chain Management Platform bu
 - [API & Event Design](docs/api-design.md) — Standard `ApiResponse<T>` envelope, REST endpoints, event contracts, OpenAPI
 - [Security Design](docs/security-design.md) — JWT + Redis revocation, RBAC roles, gateway propagation, secret management
 - [Stage 8 Audit](docs/stage-8-audit.md) · [Security Review](docs/security-review.md) · [Observability](docs/observability.md) · [Resilience](docs/resilience-design.md) · [Performance Baseline](docs/performance-report.md) · [Integration Testing](docs/integration-testing.md)
+- [Demo Walkthrough & Capgemini Interview Guide](docs/demo-and-interview-guide.md) — Mermaid architecture diagram, 5-minute demo flow, and interview Q&A
 - [Engineering Standards](docs/engineering-standards.md) — Validation, exception handling, structured JSON logging, testing standards
 - [Implementation Roadmap](docs/implementation-roadmap.md) — Staged Docker-free delivery plan
 
@@ -81,10 +82,19 @@ cd backend
 - `notification-service` (`8087`): In-app notifications, `SimulatedEmailProvider` (no real email), safe `{{variable}}` templates, idempotent `NotificationEventConsumer` (`DomainNotificationEventHandler`), bounded retry, Flyway (`scaleflow_notifications`)
 - `api-gateway` (`8080`): Central routing, JWT validation, correlation ID injection, structured JSON error responses
 
+### Running the 3D Frontend (Stage 9)
+```powershell
+cd frontend
+npm --cache D:\npm-cache install
+npm run dev       # http://localhost:5173 (CORS configured on API Gateway :8080)
+npm test          # Vitest suite (9/9 passing)
+npm run build     # TypeScript + Vite production build
+```
+
 ### Health-Check Strategy
 Every backend service exposes Spring Boot Actuator endpoints:
 - `GET /actuator/health` (with `liveness` and `readiness` groups)
 - `GET /actuator/info`
-- `GET /actuator/metrics`
+- `GET /actuator/metrics` (`ROLE_ADMIN` only)
 
 *(Note: `docker-compose.yml` is kept strictly as an optional future deployment reference.)*

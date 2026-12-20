@@ -51,5 +51,9 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 - Interactive 3D digital twin modules (`HeroLogisticsCore`, `GlobalSupplyGlobe`, `WarehouseDigitalTwin`, `ShipmentTracker3D`, `InventoryShowcase3D`, `AuthCube3D`) with visibility-paused rendering, adaptive DPR, reduced-motion support, and `Fallback2D`
 - All 12 pages wired to the live Spring Cloud Gateway (`:8080`) with JWT refresh rotation, RBAC, and Vitest suite (`9/9` tests passing)
 
-## Stage 10: Final End-to-End & Load Validation
-- Multi-user concurrent load validation and final release polish
+## Stage 10: Final End-to-End, Browser, Performance & Demo Release (Completed)
+- Full 8-service + Vite preview startup & health verification (`8080`–`8087`, `:5173`)
+- Real browser WebGL visual inspection across desktop (`1440x900`) and mobile (`390x844`), 360° drag rotation, GSAP ScrollTrigger, and reduced-motion/quality toggles
+- Full 8-service E2E, RBAC matrix, cross-user IDOR isolation, refresh-token reuse containment, and logout JTI revocation verification
+- Stage 10.4 fixes (`management.endpoints.web.cors` on `api-gateway`, clean `fetch` health probe, staggered 3D shipment labels)
+- Concurrent performance benchmark (`205.9 req/s` Gateway health @ 16 conc, `97.5 req/s` Redis product read @ 8 conc, `0.0%` error rate) + [Demo & Interview Guide](demo-and-interview-guide.md)

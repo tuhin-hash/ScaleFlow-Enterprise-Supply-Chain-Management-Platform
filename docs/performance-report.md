@@ -25,3 +25,23 @@
 ## 3. Production Recommendations
 - Run multi-threaded load tests (e.g., k6 or Gatling from a separate machine) before production launch.
 - Tune HikariCP pool sizes and Tomcat/Netty worker threads per workload profile, and benchmark with TLS termination enabled.
+
+---
+
+## 4. Stage 10.5 Concurrent Benchmark & Resource Usage (2026-12-20)
+
+Executed with PowerShell `RunspacePool` concurrent workers against the full 8-service stack + PostgreSQL `14.23` + Kafka `4.1.2` + Memurai `4.1.2` running simultaneously on the same Windows 11 laptop (`15.34 GB` RAM):
+
+| Endpoint | Concurrency | Requests | Throughput | Avg Latency | p95 Latency | Error Rate |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `GET /actuator/health` (Gateway) | 16 | 160 | `205.9 req/s` | `19.7 ms` | `56.4 ms` | `0.0%` (`0/160`) |
+| `GET /api/v1/products/{id}` (Redis warm) | 8 | 60 | `97.5 req/s` | `57.8 ms` | `97.3 ms` | `0.0%` (`0/60`) |
+| `GET /api/v1/inventory/{id}` | 8 | 40 | `105.2 req/s` | `38.8 ms` | `71.1 ms` | `0.0%` (`0/40`) |
+
+### Observed Host Resource Footprint
+- **Java processes (`9` total: 8 microservices `-Xmx192m` + Kafka KRaft `-Xmx1G`)**: `3,424.5 MB` RSS
+- **Memurai Developer (`redis_version: 7.2.5`)**: `29.2 MB` RSS
+- **PostgreSQL `14.23`**: `1,228.7 MB` RSS
+- **Host Free RAM during concurrent load**: `1.68 GB`
+
+> **Benchmark vs Production Capacity**: These numbers reflect **single-laptop co-hosted local development** (client, Gateway, 7 microservices, Kafka, Redis, and PostgreSQL sharing one CPU and memory bus, without TLS). Production capacity must be measured on dedicated multi-node infrastructure with horizontal scaling and external load generators.
