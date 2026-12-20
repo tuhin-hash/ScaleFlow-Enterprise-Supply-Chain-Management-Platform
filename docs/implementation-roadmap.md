@@ -46,8 +46,10 @@ This roadmap delivers ScaleFlow incrementally on native Windows (**JDK 21 on `D:
 - Observability & resilience: `OutboxMetrics` Micrometer gauges (`pending`/`processing`/`failed`/`published`), consistent structured `correlationId|requestId` logging, `server.shutdown: graceful` (`20s`) across all 8 services, `IdempotentRetryExecutor` strictly on idempotent HTTP reads/releases
 - Live 8-process E2E verification + real local performance baseline (`docs/stage-8-audit.md`, `docs/security-review.md`, `docs/observability.md`, `docs/resilience-design.md`, `docs/performance-report.md`, `docs/integration-testing.md`)
 
-## Stage 9: React + TypeScript Dashboard
-- Vite + React + TypeScript + Tailwind CSS SPA in `frontend/`
+## Stage 9: Immersive 3D React + TypeScript Frontend (Completed)
+- Vite 6 + React 18 + TypeScript + Tailwind CSS + Three.js (`@react-three/fiber` v8 / `@react-three/drei` v9) + GSAP ScrollTrigger + Recharts SPA in `frontend/`
+- Interactive 3D digital twin modules (`HeroLogisticsCore`, `GlobalSupplyGlobe`, `WarehouseDigitalTwin`, `ShipmentTracker3D`, `InventoryShowcase3D`, `AuthCube3D`) with visibility-paused rendering, adaptive DPR, reduced-motion support, and `Fallback2D`
+- All 12 pages wired to the live Spring Cloud Gateway (`:8080`) with JWT refresh rotation, RBAC, and Vitest suite (`9/9` tests passing)
 
 ## Stage 10: Final End-to-End & Load Validation
 - Multi-user concurrent load validation and final release polish
