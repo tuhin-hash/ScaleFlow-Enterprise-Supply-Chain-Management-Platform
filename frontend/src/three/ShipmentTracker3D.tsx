@@ -1,9 +1,13 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Html, OrbitControls } from '@react-three/drei';
+import { Html } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import type { ShipmentStatus } from '../api/types';
 import { usePerformance } from '../context/PerformanceContext';
+import { INDUSTRIAL_COLORS, PBR_PRESETS, getCorrugatedBumpTexture } from './designSystem';
+import { IndustrialStudio } from './IndustrialStudio';
+import { CameraResetBridge, OrbitRig, ResetViewOverlay } from './OrbitRig';
 import { WebGLGuard } from './WebGLGuard';
 
 const MILESTONES: ShipmentStatus[] = [
@@ -15,95 +19,133 @@ const MILESTONES: ShipmentStatus[] = [
   'DELIVERED',
 ];
 
+const DEFAULT_CAM: [number, number, number] = [0.6, 3.2, 8.8];
+const DEFAULT_TARGET: [number, number, number] = [0, 0.7, 0];
+
 function getProgress(status: ShipmentStatus): { index: number; color: string; isAlert: boolean } {
   const idx = MILESTONES.indexOf(status);
   if (idx >= 0) {
     return {
       index: idx,
-      color: status === 'DELIVERED' ? '#10B981' : '#00D4FF',
+      color: status === 'DELIVERED' ? INDUSTRIAL_COLORS.healthyEmerald : INDUSTRIAL_COLORS.industrialOrange,
       isAlert: false,
     };
   }
-  return { index: 3, color: '#EF4444', isAlert: true };
+  return { index: 3, color: INDUSTRIAL_COLORS.criticalRed, isAlert: true };
 }
 
-const FreightPod: React.FC<{ targetX: number; accent: string; animate: boolean }> = ({
+const SemiFreightRig: React.FC<{ targetX: number; accent: string; animate: boolean }> = ({
   targetX,
   accent,
   animate,
 }) => {
-  const truckRef = useRef<THREE.Group>(null);
+  const rigRef = useRef<THREE.Group>(null);
   const wheelRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const bumpTex = useMemo(() => getCorrugatedBumpTexture(), []);
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
-    if (truckRef.current) {
-      truckRef.current.position.x = THREE.MathUtils.lerp(truckRef.current.position.x, targetX, dt * 3);
-      if (animate) {
-        truckRef.current.position.y = 0.34 + Math.sin(clock.getElapsedTime() * 4) * 0.015;
+    if (rigRef.current) {
+      const prevX = rigRef.current.position.x;
+      rigRef.current.position.x = THREE.MathUtils.lerp(prevX, targetX, dt * 3.0);
+      const speed = Math.abs(rigRef.current.position.x - prevX);
+      if (animate && speed > 0.001) {
+        wheelRefs.current.forEach((w) => {
+          if (w) w.rotation.z -= speed * 3.5;
+        });
       }
-    }
-    if (animate) {
-      wheelRefs.current.forEach((w) => {
-        if (w) w.rotation.z -= dt * 3.5;
-      });
     }
   });
 
+  const axleXs = [-1.18, -0.78, 0.42, 0.82, 1.48];
+
   return (
-    <group ref={truckRef} position={[targetX, 0.34, 0]}>
-      {/* Chassis */}
-      <mesh position={[0, 0.14, 0]}>
-        <boxGeometry args={[2.35, 0.16, 0.92]} />
-        <meshStandardMaterial color="#111827" metalness={0.85} roughness={0.3} />
+    <group ref={rigRef} position={[targetX, 0.16, 0]}>
+      {/* Main steel trailer chassis + fifth wheel */}
+      <mesh castShadow position={[-0.18, 0.24, 0]}>
+        <boxGeometry args={[2.5, 0.12, 0.76]} />
+        <meshStandardMaterial {...PBR_PRESETS.anodizedGraphite} />
       </mesh>
-      {/* Cargo container */}
-      <mesh position={[-0.36, 0.62, 0]}>
-        <boxGeometry args={[1.55, 0.82, 0.96]} />
-        <meshStandardMaterial color="#1E293B" metalness={0.72} roughness={0.28} />
+      <mesh castShadow position={[0.92, 0.22, 0]}>
+        <boxGeometry args={[1.35, 0.14, 0.78]} />
+        <meshStandardMaterial {...PBR_PRESETS.charcoalSteel} />
       </mesh>
-      {/* Emissive container strip */}
-      <mesh position={[-0.36, 0.62, 0.49]}>
-        <boxGeometry args={[1.3, 0.08, 0.02]} />
-        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.8} toneMapped={false} />
+
+      {/* 40ft Corrugated Freight Container */}
+      <mesh castShadow receiveShadow position={[-0.35, 0.82, 0]}>
+        <boxGeometry args={[2.22, 1.02, 0.94]} />
+        <meshStandardMaterial
+          color={INDUSTRIAL_COLORS.containerSlate}
+          metalness={0.62}
+          roughness={0.42}
+          bumpMap={bumpTex}
+          bumpScale={0.02}
+        />
       </mesh>
-      <mesh position={[-0.36, 0.62, -0.49]}>
-        <boxGeometry args={[1.3, 0.08, 0.02]} />
-        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.8} toneMapped={false} />
+      {/* Container top/bottom frame rails + status fleet stripe */}
+      <mesh position={[-0.35, 0.82, 0.48]}>
+        <boxGeometry args={[2.0, 0.07, 0.015]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.8} />
       </mesh>
-      {/* Autonomous aero cab */}
-      <mesh position={[0.78, 0.48, 0]}>
-        <boxGeometry args={[0.72, 0.56, 0.9]} />
-        <meshStandardMaterial color="#0F172A" metalness={0.9} roughness={0.18} />
+      <mesh position={[-0.35, 0.82, -0.48]}>
+        <boxGeometry args={[2.0, 0.07, 0.015]} />
+        <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={0.8} />
       </mesh>
-      {/* Windshield visor */}
-      <mesh position={[1.15, 0.54, 0]}>
-        <boxGeometry args={[0.04, 0.24, 0.78]} />
-        <meshStandardMaterial color="#00D4FF" emissive="#00D4FF" emissiveIntensity={1.4} />
+
+      {/* Aero Tractor Cab */}
+      <mesh castShadow position={[1.1, 0.66, 0]}>
+        <boxGeometry args={[0.66, 0.74, 0.88]} />
+        <meshStandardMaterial {...PBR_PRESETS.charcoalSteel} />
       </mesh>
-      {/* Headlights */}
-      <mesh position={[1.15, 0.28, 0.3]}>
-        <boxGeometry args={[0.04, 0.08, 0.14]} />
-        <meshStandardMaterial color="#FF6B1A" emissive="#FF6B1A" emissiveIntensity={2.2} toneMapped={false} />
+      {/* Sloped Engine Hood */}
+      <mesh castShadow position={[1.54, 0.5, 0]}>
+        <boxGeometry args={[0.38, 0.44, 0.82]} />
+        <meshStandardMaterial {...PBR_PRESETS.charcoalSteel} />
       </mesh>
-      <mesh position={[1.15, 0.28, -0.3]}>
-        <boxGeometry args={[0.04, 0.08, 0.14]} />
-        <meshStandardMaterial color="#FF6B1A" emissive="#FF6B1A" emissiveIntensity={2.2} toneMapped={false} />
+      {/* Chrome Radiator Grille */}
+      <mesh position={[1.74, 0.48, 0]}>
+        <boxGeometry args={[0.03, 0.34, 0.52]} />
+        <meshStandardMaterial {...PBR_PRESETS.brushedSteel} />
       </mesh>
-      {/* Wheels */}
-      {[-0.82, -0.2, 0.78].map((wx, i) =>
-        [-0.48, 0.48].map((wz, j) => (
-          <mesh
-            key={`${i}-${j}`}
-            ref={(el) => {
-              wheelRefs.current[i * 2 + j] = el;
-            }}
-            position={[wx, 0.05, wz]}
-            rotation={[Math.PI / 2, 0, 0]}
-          >
-            <cylinderGeometry args={[0.2, 0.2, 0.14, 16]} />
-            <meshStandardMaterial color="#090D14" roughness={0.85} metalness={0.2} />
-          </mesh>
+      {/* Tinted Windshield */}
+      <mesh position={[1.43, 0.8, 0]}>
+        <boxGeometry args={[0.04, 0.26, 0.76]} />
+        <meshStandardMaterial color="#1E293B" metalness={0.9} roughness={0.12} />
+      </mesh>
+      {/* Twin Vertical Exhaust Stacks */}
+      {[-0.4, 0.4].map((z) => (
+        <mesh key={z} position={[0.8, 0.98, z]}>
+          <cylinderGeometry args={[0.025, 0.025, 0.62, 10]} />
+          <meshStandardMaterial {...PBR_PRESETS.brushedSteel} />
+        </mesh>
+      ))}
+      {/* Warm Headlights */}
+      {[-0.3, 0.3].map((z) => (
+        <mesh key={`hl-${z}`} position={[1.74, 0.34, z]}>
+          <boxGeometry args={[0.03, 0.07, 0.12]} />
+          <meshStandardMaterial color="#FDE68A" emissive="#FDE68A" emissiveIntensity={1.6} />
+        </mesh>
+      ))}
+
+      {/* 5 Axles (10 Rubber Tires + Brushed Steel Hubs) */}
+      {axleXs.map((wx, i) =>
+        [-0.44, 0.44].map((wz, j) => (
+          <group key={`w-${i}-${j}`} position={[wx, 0.14, wz]}>
+            <mesh
+              ref={(el) => {
+                wheelRefs.current[i * 2 + j] = el;
+              }}
+              rotation={[Math.PI / 2, 0, 0]}
+              castShadow
+            >
+              <cylinderGeometry args={[0.19, 0.19, 0.12, 18]} />
+              <meshStandardMaterial {...PBR_PRESETS.rubberTire} />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.09, 0.09, 0.13, 12]} />
+              <meshStandardMaterial {...PBR_PRESETS.brushedSteel} />
+            </mesh>
+          </group>
         ))
       )}
     </group>
@@ -115,66 +157,92 @@ export const ShipmentTracker3D: React.FC<{
   trackingNumber: string;
   heightClass?: string;
 }> = ({ status, trackingNumber, heightClass = 'h-[280px]' }) => {
-  const { dpr, animationsEnabled } = usePerformance();
+  const { dpr, animationsEnabled, effectiveQuality } = usePerformance();
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const [resetSignal, setResetSignal] = useState(0);
+
   const { index, color, isAlert } = useMemo(() => getProgress(status), [status]);
   const xs = useMemo(() => MILESTONES.map((_, i) => -5 + i * 2), []);
   const targetX = xs[index] ?? 0;
 
   return (
-    <div className={`relative w-full overflow-hidden rounded-xl border border-slate-400/15 bg-sf-obsidian ${heightClass}`}>
+    <div
+      className={`relative w-full overflow-hidden rounded-xl border border-slate-400/15 bg-sf-obsidian ${heightClass}`}
+      onDoubleClick={() => setResetSignal((s) => s + 1)}
+    >
       <WebGLGuard
-        title="3D Shipment Journey Corridor"
+        title="3D Shipment Logistics Corridor"
         subtitle={`Tracking ${trackingNumber} — ${status.replace(/_/g, ' ')}`}
         fallbackMode="shipment"
       >
         {(active) => (
           <Canvas
+            shadows={effectiveQuality !== 'low'}
             dpr={dpr}
             frameloop={active ? 'always' : 'demand'}
-            camera={{ position: [0.5, 3.2, 8.6], fov: 38 }}
+            camera={{ position: DEFAULT_CAM, fov: 38 }}
             gl={{ antialias: true }}
             className="cursor-grab active:cursor-grabbing"
           >
-            <color attach="background" args={['#07090E']} />
-            <ambientLight intensity={0.5} color="#cbd5e1" />
-            <directionalLight position={[5, 10, 6]} intensity={1.6} color="#ffffff" />
-            <pointLight position={[targetX, 2.5, 2]} intensity={1.8} color={color} distance={10} />
+            <color attach="background" args={[INDUSTRIAL_COLORS.obsidianBg]} />
+            <IndustrialStudio keyPosition={[6, 10, 7]} keyIntensity={1.7} envIntensity={0.65} />
 
-            {/* Highway deck */}
-            <mesh position={[0, 0.05, 0]}>
-              <boxGeometry args={[12.8, 0.16, 2.2]} />
-              <meshStandardMaterial color="#121824" metalness={0.65} roughness={0.5} />
+            {/* Asphalt Highway Deck */}
+            <mesh receiveShadow position={[0, 0.04, 0]}>
+              <boxGeometry args={[14.2, 0.14, 2.5]} />
+              <meshStandardMaterial color={INDUSTRIAL_COLORS.asphaltRoad} roughness={0.92} metalness={0.05} />
             </mesh>
-            {/* Completed corridor progress bar */}
-            <mesh position={[(-5 + targetX) / 2, 0.145, 0]}>
-              <boxGeometry args={[Math.max(0.2, targetX + 5), 0.03, 0.18]} />
-              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.6} toneMapped={false} />
+            {/* Concrete Shoulders & Steel Guardrails */}
+            {[-1.22, 1.22].map((z) => (
+              <group key={z}>
+                <mesh position={[0, 0.14, z]}>
+                  <boxGeometry args={[14.2, 0.06, 0.16]} />
+                  <meshStandardMaterial {...PBR_PRESETS.charcoalSteel} />
+                </mesh>
+                <mesh position={[0, 0.34, z]}>
+                  <boxGeometry args={[14.2, 0.07, 0.04]} />
+                  <meshStandardMaterial {...PBR_PRESETS.galvanizedSteel} />
+                </mesh>
+              </group>
+            ))}
+
+            {/* Painted Highway Dashes */}
+            {[-5.5, -4, -2.5, -1, 0.5, 2, 3.5, 5].map((x) => (
+              <mesh key={x} position={[x, 0.115, 0]}>
+                <boxGeometry args={[0.75, 0.008, 0.06]} />
+                <meshStandardMaterial color="#64748B" roughness={0.8} />
+              </mesh>
+            ))}
+
+            {/* Completed Route Progress Strip */}
+            <mesh position={[(-5 + targetX) / 2, 0.116, -0.82]}>
+              <boxGeometry args={[Math.max(0.25, targetX + 5), 0.012, 0.08]} />
+              <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.0} />
             </mesh>
 
-            {/* Waypoint pylons */}
+            {/* Steel Milestone Bollards & Staggered Non-Overlapping Labels */}
             {MILESTONES.map((step, i) => {
               const reached = i <= index;
-              const nodeColor = isAlert && i === index ? '#EF4444' : reached ? color : '#334155';
+              const nodeColor = isAlert && i === index ? INDUSTRIAL_COLORS.criticalRed : reached ? color : '#334155';
               return (
-                <group key={step} position={[xs[i], 0, 0]}>
-                  <mesh position={[0, 0.18, -1.2]}>
-                    <cylinderGeometry args={[0.12, 0.18, 0.36, 12]} />
-                    <meshStandardMaterial color="#1E293B" metalness={0.8} roughness={0.3} />
+                <group key={step} position={[xs[i], 0, -1.25]}>
+                  <mesh castShadow position={[0, 0.28, 0]}>
+                    <cylinderGeometry args={[0.07, 0.1, 0.48, 12]} />
+                    <meshStandardMaterial {...PBR_PRESETS.charcoalSteel} />
                   </mesh>
-                  <mesh position={[0, 0.52, -1.2]}>
-                    <sphereGeometry args={[0.14, 14, 14]} />
+                  <mesh position={[0, 0.56, 0]}>
+                    <cylinderGeometry args={[0.08, 0.08, 0.08, 12]} />
                     <meshStandardMaterial
                       color={nodeColor}
                       emissive={nodeColor}
-                      emissiveIntensity={reached ? 1.8 : 0.2}
-                      toneMapped={false}
+                      emissiveIntensity={reached ? 1.4 : 0.15}
                     />
                   </mesh>
-                  <Html position={[0, i % 2 === 0 ? 0.92 : 1.48, -1.2]} center style={{ pointerEvents: 'none' }}>
+                  <Html position={[0, i % 2 === 0 ? 0.92 : 1.48, 0]} center style={{ pointerEvents: 'none' }}>
                     <span
                       className={`whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[9px] uppercase ${
                         reached
-                          ? 'bg-slate-900/90 text-white border border-slate-400/25'
+                          ? 'border border-slate-400/25 bg-slate-900/90 text-white'
                           : 'text-slate-500'
                       }`}
                     >
@@ -185,11 +253,35 @@ export const ShipmentTracker3D: React.FC<{
               );
             })}
 
-            <FreightPod targetX={targetX} accent={isAlert ? '#EF4444' : '#FF6B1A'} animate={animationsEnabled} />
-            <OrbitControls enablePan={false} enableZoom minDistance={5} maxDistance={14} maxPolarAngle={Math.PI * 0.48} />
+            <SemiFreightRig
+              targetX={targetX}
+              accent={isAlert ? INDUSTRIAL_COLORS.criticalRed : INDUSTRIAL_COLORS.industrialOrange}
+              animate={animationsEnabled}
+            />
+
+            <CameraResetBridge
+              controlsRef={controlsRef}
+              defaultPosition={DEFAULT_CAM}
+              defaultTarget={DEFAULT_TARGET}
+              resetSignal={resetSignal}
+            />
+            <OrbitRig
+              controlsRef={controlsRef}
+              defaultPosition={DEFAULT_CAM}
+              defaultTarget={DEFAULT_TARGET}
+              enablePan={false}
+              enableZoom
+              minDistance={5}
+              maxDistance={15}
+              maxPolarAngle={Math.PI * 0.47}
+            />
           </Canvas>
         )}
       </WebGLGuard>
+      <ResetViewOverlay
+        onReset={() => setResetSignal((s) => s + 1)}
+        hint="Drag 360° · Scroll zoom · Double-click to reset"
+      />
     </div>
   );
 };

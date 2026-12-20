@@ -1,21 +1,21 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Html, OrbitControls } from '@react-three/drei';
+import { Html } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
 import { usePerformance } from '../context/PerformanceContext';
+import { INDUSTRIAL_COLORS, PBR_PRESETS } from './designSystem';
 import { buildArcCurve, GlobeNode, latLngToVec3 } from './geo';
+import { IndustrialStudio } from './IndustrialStudio';
+import { CameraResetBridge, OrbitRig, ResetViewOverlay } from './OrbitRig';
 import { WebGLGuard } from './WebGLGuard';
+import { getWorldMapTexture } from './worldMapTexture';
 
 const GLOBE_RADIUS = 1.95;
+const DEFAULT_CAM: [number, number, number] = [0, 1.3, 5.2];
+const DEFAULT_TARGET: [number, number, number] = [0, 0, 0];
 
-interface GlobeSceneProps {
-  nodes: GlobeNode[];
-  selectedId?: string | null;
-  onSelectNode?: (node: GlobeNode) => void;
-  animate: boolean;
-}
-
-const TravelingBeacon: React.FC<{
+const RouteCourier: React.FC<{
   curve: THREE.QuadraticBezierCurve3;
   speed: number;
   offset: number;
@@ -25,32 +25,34 @@ const TravelingBeacon: React.FC<{
   const ref = useRef<THREE.Mesh>(null);
   useFrame(({ clock }) => {
     if (!ref.current) return;
-    const t = animate ? (clock.getElapsedTime() * speed + offset) % 1 : 0.45;
+    const t = animate ? (clock.getElapsedTime() * speed + offset) % 1 : 0.5;
     ref.current.position.copy(curve.getPoint(t));
   });
   return (
     <mesh ref={ref}>
-      <sphereGeometry args={[0.036, 10, 10]} />
-      <meshBasicMaterial color={color} toneMapped={false} />
+      <sphereGeometry args={[0.028, 10, 10]} />
+      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.4} />
     </mesh>
   );
 };
 
-const GlobeContent: React.FC<GlobeSceneProps> = ({
-  nodes,
-  selectedId,
-  onSelectNode,
-  animate,
-}) => {
-  const globeRef = useRef<THREE.Group>(null);
+const GlobeContent: React.FC<{
+  nodes: GlobeNode[];
+  selectedId?: string | null;
+  onSelectNode?: (node: GlobeNode) => void;
+  animate: boolean;
+}> = ({ nodes, selectedId, onSelectNode, animate }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const worldMap = useMemo(() => getWorldMapTexture(), []);
 
   const markerPositions = useMemo(
     () =>
-      nodes.map((node) => ({
-        node,
-        pos: latLngToVec3(node.lat, node.lng, GLOBE_RADIUS + 0.035),
-      })),
+      nodes.map((node) => {
+        const surfacePos = latLngToVec3(node.lat, node.lng, GLOBE_RADIUS);
+        const normal = surfacePos.clone().normalize();
+        const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+        return { node, pos: surfacePos, quat };
+      }),
     [nodes]
   );
 
@@ -66,7 +68,7 @@ const GlobeContent: React.FC<GlobeSceneProps> = ({
         pairs.push({
           start: s.pos,
           end: w.pos,
-          color: idx % 2 === 0 ? '#00D4FF' : '#FF6B1A',
+          color: idx % 2 === 0 ? INDUSTRIAL_COLORS.rackBeamOrange : INDUSTRIAL_COLORS.steelBlue,
           offset: (idx * 0.23) % 1,
         });
       });
@@ -75,7 +77,7 @@ const GlobeContent: React.FC<GlobeSceneProps> = ({
         pairs.push({
           start: markerPositions[i].pos,
           end: markerPositions[(i + 1) % markerPositions.length].pos,
-          color: i % 2 === 0 ? '#00D4FF' : '#FF6B1A',
+          color: i % 2 === 0 ? INDUSTRIAL_COLORS.rackBeamOrange : INDUSTRIAL_COLORS.steelBlue,
           offset: (i * 0.31) % 1,
         });
       }
@@ -83,120 +85,123 @@ const GlobeContent: React.FC<GlobeSceneProps> = ({
 
     return pairs.map((p) => {
       const curve = buildArcCurve(p.start, p.end, GLOBE_RADIUS);
-      const geometry = new THREE.TubeGeometry(curve, 32, 0.011, 6, false);
+      const geometry = new THREE.TubeGeometry(curve, 36, 0.009, 6, false);
       return { curve, geometry, color: p.color, offset: p.offset };
     });
   }, [markerPositions]);
 
   return (
-    <>
-      <ambientLight intensity={0.45} color="#b4d2ff" />
-      <directionalLight position={[6, 5, 6]} intensity={1.6} color="#ffffff" />
-      <pointLight position={[-5, -2, -4]} intensity={1.2} color="#00D4FF" />
-      <pointLight position={[4, 3, -3]} intensity={0.9} color="#FF6B1A" />
+    <group>
+      {/* Cartographic Globe Sphere */}
+      <mesh receiveShadow>
+        <sphereGeometry args={[GLOBE_RADIUS, 64, 48]} />
+        <meshStandardMaterial
+          map={worldMap}
+          metalness={0.22}
+          roughness={0.62}
+        />
+      </mesh>
 
-      <group ref={globeRef}>
-        {/* Dark anodized core sphere */}
-        <mesh>
-          <sphereGeometry args={[GLOBE_RADIUS, 48, 36]} />
-          <meshStandardMaterial color="#0E1420" metalness={0.78} roughness={0.34} />
-        </mesh>
+      {/* Subtle atmosphere edge rim */}
+      <mesh>
+        <sphereGeometry args={[GLOBE_RADIUS + 0.08, 48, 32]} />
+        <meshBasicMaterial color="#3B82F6" transparent opacity={0.045} side={THREE.BackSide} />
+      </mesh>
 
-        {/* Geodesic wireframe overlay */}
-        <mesh>
-          <sphereGeometry args={[GLOBE_RADIUS + 0.012, 28, 18]} />
-          <meshBasicMaterial color="#1E3A5F" wireframe transparent opacity={0.42} />
-        </mesh>
+      {/* Precision Brushed-Steel Equatorial & Meridian Gimbal Rings */}
+      <mesh rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[GLOBE_RADIUS + 0.18, 0.012, 10, 84]} />
+        <meshStandardMaterial {...PBR_PRESETS.brushedSteel} />
+      </mesh>
+      <mesh rotation={[0.35, 0.25, 0]}>
+        <torusGeometry args={[GLOBE_RADIUS + 0.26, 0.009, 10, 84]} />
+        <meshStandardMaterial {...PBR_PRESETS.anodizedGraphite} />
+      </mesh>
 
-        {/* Atmosphere rim shell */}
-        <mesh>
-          <sphereGeometry args={[GLOBE_RADIUS + 0.14, 36, 24]} />
-          <meshBasicMaterial
-            color="#00D4FF"
-            transparent
-            opacity={0.07}
-            side={THREE.BackSide}
-          />
-        </mesh>
-
-        {/* Equator & tilted telemetry rings */}
-        <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[GLOBE_RADIUS + 0.24, 0.008, 6, 80]} />
-          <meshBasicMaterial color="#FF6B1A" transparent opacity={0.4} />
-        </mesh>
-        <mesh rotation={[Math.PI / 3.1, 0.4, 0]}>
-          <torusGeometry args={[GLOBE_RADIUS + 0.36, 0.006, 6, 80]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.28} />
-        </mesh>
-
-        {/* Animated shipping arcs */}
-        {arcs.map((arc, i) => (
-          <group key={i}>
-            <mesh geometry={arc.geometry}>
-              <meshBasicMaterial color={arc.color} transparent opacity={0.45} />
-            </mesh>
-            <TravelingBeacon
-              curve={arc.curve}
-              speed={0.22 + (i % 3) * 0.06}
-              offset={arc.offset}
+      {/* Restrained Shipping Corridors */}
+      {arcs.map((arc, i) => (
+        <group key={i}>
+          <mesh geometry={arc.geometry}>
+            <meshStandardMaterial
               color={arc.color}
-              animate={animate}
+              emissive={arc.color}
+              emissiveIntensity={0.45}
+              transparent
+              opacity={0.72}
             />
-          </group>
-        ))}
+          </mesh>
+          <RouteCourier
+            curve={arc.curve}
+            speed={0.18 + (i % 3) * 0.05}
+            offset={arc.offset}
+            color={arc.color}
+            animate={animate}
+          />
+        </group>
+      ))}
 
-        {/* Interactive location markers */}
-        {markerPositions.map(({ node, pos }) => {
-          const isSelected = selectedId === node.id;
-          const isHovered = hoveredId === node.id;
-          const color =
-            node.kind === 'warehouse'
-              ? '#FF6B1A'
-              : node.status === 'INACTIVE' || node.status === 'SUSPENDED'
-                ? '#F59E0B'
-                : '#00D4FF';
-          return (
-            <group key={node.id} position={pos}>
-              <mesh
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectNode?.(node);
-                }}
-                onPointerOver={(e) => {
-                  e.stopPropagation();
-                  setHoveredId(node.id);
-                  document.body.style.cursor = 'pointer';
-                }}
-                onPointerOut={() => {
-                  setHoveredId(null);
-                  document.body.style.cursor = 'auto';
-                }}
-              >
-                <sphereGeometry args={[isSelected ? 0.09 : isHovered ? 0.075 : 0.055, 16, 16]} />
-                <meshStandardMaterial
-                  color={color}
-                  emissive={color}
-                  emissiveIntensity={isSelected ? 2.4 : 1.7}
-                  toneMapped={false}
-                />
-              </mesh>
-              <mesh>
-                <sphereGeometry args={[isSelected ? 0.14 : 0.095, 12, 12]} />
-                <meshBasicMaterial color={color} transparent opacity={isSelected ? 0.35 : 0.2} />
-              </mesh>
-              {(isHovered || isSelected) && (
-                <Html distanceFactor={8} style={{ pointerEvents: 'none' }}>
-                  <div className="whitespace-nowrap rounded-lg border border-slate-400/25 bg-sf-obsidian/95 px-2.5 py-1.5 text-[11px] shadow-xl backdrop-blur-md">
-                    <p className="font-semibold text-white">{node.label}</p>
-                    <p className="text-[10px] text-slate-400">{node.subtitle}</p>
-                  </div>
-                </Html>
-              )}
-            </group>
-          );
-        })}
-      </group>
-    </>
+      {/* Machined Hex-Pedestal Location Markers */}
+      {markerPositions.map(({ node, pos, quat }) => {
+        const isSelected = selectedId === node.id;
+        const isHovered = hoveredId === node.id;
+        const color =
+          node.kind === 'warehouse'
+            ? INDUSTRIAL_COLORS.industrialOrange
+            : node.status === 'INACTIVE' || node.status === 'SUSPENDED'
+              ? '#D97706'
+              : '#60A5FA';
+
+        return (
+          <group key={node.id} position={pos} quaternion={quat}>
+            {/* Machined steel base collar */}
+            <mesh position={[0, 0.025, 0]}>
+              <cylinderGeometry args={[0.048, 0.058, 0.05, 6]} />
+              <meshStandardMaterial {...PBR_PRESETS.brushedSteel} />
+            </mesh>
+            {/* Clickable status beacon cap */}
+            <mesh
+              position={[0, 0.075, 0]}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectNode?.(node);
+              }}
+              onPointerOver={(e) => {
+                e.stopPropagation();
+                setHoveredId(node.id);
+                document.body.style.cursor = 'pointer';
+              }}
+              onPointerOut={() => {
+                setHoveredId(null);
+                document.body.style.cursor = 'auto';
+              }}
+            >
+              <cylinderGeometry
+                args={[
+                  isSelected ? 0.052 : isHovered ? 0.044 : 0.034,
+                  isSelected ? 0.052 : 0.038,
+                  isSelected ? 0.07 : 0.05,
+                  6,
+                ]}
+              />
+              <meshStandardMaterial
+                color={color}
+                emissive={color}
+                emissiveIntensity={isSelected ? 1.8 : 1.0}
+              />
+            </mesh>
+
+            {(isHovered || isSelected) && (
+              <Html position={[0, 0.16, 0]} distanceFactor={7.5} style={{ pointerEvents: 'none' }}>
+                <div className="whitespace-nowrap rounded-lg border border-slate-400/25 bg-sf-obsidian/95 px-2.5 py-1.5 text-[11px] shadow-2xl backdrop-blur-md">
+                  <p className="font-semibold text-white">{node.label}</p>
+                  <p className="text-[10px] text-slate-400">{node.subtitle}</p>
+                </div>
+              </Html>
+            )}
+          </group>
+        );
+      })}
+    </group>
   );
 };
 
@@ -207,39 +212,62 @@ export const GlobalSupplyGlobe: React.FC<{
   heightClass?: string;
 }> = ({ nodes, selectedId, onSelectNode, heightClass = 'h-[360px]' }) => {
   const { dpr, animationsEnabled } = usePerformance();
+  const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const [interacting, setInteracting] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
 
   return (
-    <div className={`relative w-full overflow-hidden rounded-xl ${heightClass}`}>
+    <div
+      className={`relative w-full overflow-hidden rounded-xl border border-slate-400/15 bg-sf-obsidian ${heightClass}`}
+      onDoubleClick={() => setResetSignal((s) => s + 1)}
+    >
       <WebGLGuard
         title="Global Supply Chain Globe"
-        subtitle="Drag to rotate 360° and click supplier or warehouse hubs."
+        subtitle="Drag 360° and click warehouse or supplier markers."
         fallbackMode="globe"
       >
         {(active) => (
           <Canvas
             dpr={dpr}
             frameloop={active ? 'always' : 'demand'}
-            camera={{ position: [0, 1.4, 5.4], fov: 40 }}
+            camera={{ position: DEFAULT_CAM, fov: 38 }}
             gl={{ antialias: true, alpha: true }}
             className="cursor-grab active:cursor-grabbing"
           >
+            <IndustrialStudio keyPosition={[6, 6, 7]} keyIntensity={1.8} ambientIntensity={0.45} envIntensity={0.55} />
             <GlobeContent
               nodes={nodes}
               selectedId={selectedId}
               onSelectNode={onSelectNode}
               animate={animationsEnabled}
             />
-            <OrbitControls
+            <CameraResetBridge
+              controlsRef={controlsRef}
+              defaultPosition={DEFAULT_CAM}
+              defaultTarget={DEFAULT_TARGET}
+              resetSignal={resetSignal}
+            />
+            <OrbitRig
+              controlsRef={controlsRef}
+              defaultPosition={DEFAULT_CAM}
+              defaultTarget={DEFAULT_TARGET}
               enablePan={false}
               enableZoom
-              minDistance={3.1}
-              maxDistance={8.5}
-              autoRotate={animationsEnabled && !selectedId}
-              autoRotateSpeed={0.55}
+              minDistance={3.0}
+              maxDistance={8.0}
+              minPolarAngle={0.2}
+              maxPolarAngle={Math.PI - 0.2}
+              autoRotate={animationsEnabled && !selectedId && !interacting}
+              autoRotateSpeed={0.35}
+              onUserInteractChange={setInteracting}
             />
           </Canvas>
         )}
       </WebGLGuard>
+      <ResetViewOverlay
+        onReset={() => setResetSignal((s) => s + 1)}
+        hint="Drag 360° · Scroll zoom · Click markers"
+      />
     </div>
   );
 };

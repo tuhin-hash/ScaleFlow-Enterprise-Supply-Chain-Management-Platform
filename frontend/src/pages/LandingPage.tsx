@@ -230,12 +230,9 @@ export const LandingPage: React.FC = () => {
 
           {/* Real Interactive 3D Hero Rig */}
           <div className="relative h-[420px] sm:h-[520px] lg:col-span-7 lg:h-[600px]">
-            <Suspense fallback={<LoadingState label="Initializing 3D Logistics Core…" className="h-full" />}>
+            <Suspense fallback={<LoadingState label="Initializing 3D Logistics Centerpiece…" className="h-full" />}>
               <HeroLogisticsCore scrollProgress={scrollProgress} />
             </Suspense>
-            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-slate-400/20 bg-sf-obsidian/80 px-3.5 py-1 font-mono text-[10px] uppercase tracking-widest text-slate-300 backdrop-blur-md">
-              Drag 360° to inspect · Scroll for camera rail
-            </div>
           </div>
         </div>
       </section>
